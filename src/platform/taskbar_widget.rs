@@ -1,0 +1,559 @@
+#[cfg(windows)]
+mod win {
+    use std::cell::RefCell;
+    use std::mem::{size_of, zeroed};
+    use std::path::PathBuf;
+    use std::ptr::{null, null_mut};
+
+    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+    use windows_sys::Win32::Graphics::Gdi::{
+        CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
+        AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
+        HDC,
+    };
+    use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
+    use windows_sys::Win32::UI::HiDpi::{
+        GetDpiForWindow, SetProcessDpiAwarenessContext,
+        DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+    };
+    use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+        TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    };
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
+        DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
+        IsWindow, IsWindowVisible, LoadCursorW, PostQuitMessage, RegisterClassW,
+        RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+        TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+        HWND_TOPMOST, IDC_ARROW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
+        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_DESTROY,
+        WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
+        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    };
+
+    use crate::core::config::Config;
+    use crate::core::renderer::{Color, ResolvedTheme, RgbaImage};
+    use crate::core::weather::format_tooltip;
+    use crate::core::{load_weather, LoadOptions, LoadedWeather};
+    use crate::platform::theme::resolve_theme;
+
+    const TIMER_REPOSITION: usize = 1;
+    const REPOSITION_INTERVAL_MS: u32 = 500;
+    const ID_REFRESH: usize = 1001;
+    const ID_QUIT: usize = 1002;
+
+    struct WidgetState {
+        hwnd: HWND,
+        config: Config,
+        cache_path: PathBuf,
+        loaded: LoadedWeather,
+        theme: ResolvedTheme,
+        hovering: bool,
+        taskbar_created_msg: u32,
+        last_rect: RECT,
+        last_tooltip: String,
+    }
+
+    thread_local! {
+        static STATE: RefCell<Option<WidgetState>> = const { RefCell::new(None) };
+    }
+
+    pub fn run_widget(config: Config, cache_path: PathBuf) -> Result<(), String> {
+        unsafe {
+            let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        }
+
+        let initial_loaded = load_weather(
+            &config,
+            &cache_path,
+            LoadOptions {
+                force_refresh: false,
+                simulate_offline: false,
+            },
+        )?;
+        let theme = resolve_theme(config.theme);
+        let initial_tooltip = format_tooltip(
+            &initial_loaded.location.display_name(),
+            &initial_loaded.snapshot,
+            initial_loaded.offline_fallback,
+        );
+
+        unsafe {
+            let hinstance = GetModuleHandleW(null());
+            let class_name = to_wide("ClimaTrayTaskbarWidget");
+
+            let wc = WNDCLASSW {
+                style: CS_HREDRAW | CS_VREDRAW,
+                lpfnWndProc: Some(wnd_proc),
+                cbClsExtra: 0,
+                cbWndExtra: 0,
+                hInstance: hinstance,
+                hIcon: null_mut(),
+                hCursor: LoadCursorW(null_mut(), IDC_ARROW),
+                hbrBackground: null_mut(),
+                lpszMenuName: null(),
+                lpszClassName: class_name.as_ptr(),
+            };
+            RegisterClassW(&wc);
+
+            let taskbar_created_msg = RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr());
+
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                class_name.as_ptr(),
+                to_wide(&initial_tooltip).as_ptr(),
+                WS_POPUP,
+                0,
+                0,
+                110,
+                40,
+                null_mut(),
+                null_mut(),
+                hinstance,
+                null(),
+            );
+
+            if hwnd.is_null() {
+                return Err("Falha ao criar janela do widget na barra de tarefas.".to_string());
+            }
+
+            STATE.with(|cell| {
+                *cell.borrow_mut() = Some(WidgetState {
+                    hwnd,
+                    config,
+                    cache_path,
+                    loaded: initial_loaded,
+                    theme,
+                    hovering: false,
+                    taskbar_created_msg,
+                    last_rect: zeroed(),
+                    last_tooltip: initial_tooltip,
+                });
+            });
+
+            update_position_and_paint(true);
+            SetTimer(hwnd, TIMER_REPOSITION, REPOSITION_INTERVAL_MS, None);
+
+            let mut msg: MSG = zeroed();
+            while GetMessageW(&mut msg, null_mut(), 0, 0) > 0 {
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
+            }
+        }
+
+        STATE.with(|cell| {
+            *cell.borrow_mut() = None;
+        });
+
+        Ok(())
+    }
+
+    unsafe extern "system" fn wnd_proc(
+        hwnd: HWND,
+        msg: u32,
+        wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> LRESULT {
+        let is_taskbar_created = STATE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .map(|s| s.taskbar_created_msg == msg && msg != 0)
+                .unwrap_or(false)
+        });
+        if is_taskbar_created {
+            update_position_and_paint(true);
+            return 0;
+        }
+
+        match msg {
+            WM_TIMER => {
+                if wparam == TIMER_REPOSITION {
+                    update_position_and_paint(false);
+                }
+                0
+            }
+            WM_MOUSEMOVE => {
+                let mut changed = false;
+                STATE.with(|cell| {
+                    if let Some(s) = cell.borrow_mut().as_mut() {
+                        if !s.hovering {
+                            s.hovering = true;
+                            changed = true;
+                        }
+                    }
+                });
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                TrackMouseEvent(&mut tme);
+                if changed {
+                    update_position_and_paint(true);
+                }
+                0
+            }
+            WM_MOUSELEAVE => {
+                let mut changed = false;
+                STATE.with(|cell| {
+                    if let Some(s) = cell.borrow_mut().as_mut() {
+                        if s.hovering {
+                            s.hovering = false;
+                            changed = true;
+                        }
+                    }
+                });
+                if changed {
+                    update_position_and_paint(true);
+                }
+                0
+            }
+            WM_RBUTTONUP => {
+                show_context_menu(hwnd);
+                0
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                0
+            }
+            _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+        }
+    }
+
+    unsafe fn show_context_menu(hwnd: HWND) {
+        let menu = CreatePopupMenu();
+        if menu.is_null() {
+            return;
+        }
+
+        let (status_text, tooltip_text) = STATE.with(|cell| {
+            let b = cell.borrow();
+            let Some(s) = b.as_ref() else {
+                return (String::new(), String::new());
+            };
+            let temp = s.loaded.snapshot.current.temperature_2m.round() as i32;
+            let unit = s.loaded.snapshot.units.symbol();
+            let offline = if s.loaded.offline_fallback {
+                " (offline)"
+            } else {
+                ""
+            };
+            (
+                format!("{}{offline} • {temp}{unit}", s.loaded.location.display_name()),
+                s.last_tooltip.clone(),
+            )
+        });
+
+        AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&status_text).as_ptr());
+        if !tooltip_text.is_empty() {
+            AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&tooltip_text).as_ptr());
+        }
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, ID_REFRESH, to_wide("Atualizar agora").as_ptr());
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, ID_QUIT, to_wide("Sair").as_ptr());
+
+        let mut pt = POINT { x: 0, y: 0 };
+        GetCursorPos(&mut pt);
+        SetForegroundWindow(hwnd);
+        let cmd = TrackPopupMenu(
+            menu,
+            TPM_RETURNCMD | TPM_NONOTIFY | TPM_RIGHTBUTTON | TPM_LEFTALIGN | TPM_BOTTOMALIGN,
+            pt.x,
+            pt.y,
+            0,
+            hwnd,
+            null(),
+        ) as usize;
+        DestroyMenu(menu);
+
+        match cmd {
+            ID_REFRESH => {
+                let maybe_cfg = STATE.with(|cell| {
+                    cell.borrow()
+                        .as_ref()
+                        .map(|s| (s.config.clone(), s.cache_path.clone()))
+                });
+                if let Some((cfg, path)) = maybe_cfg {
+                    if let Ok(fresh) = load_weather(
+                        &cfg,
+                        &path,
+                        LoadOptions {
+                            force_refresh: true,
+                            simulate_offline: false,
+                        },
+                    ) {
+                        STATE.with(|cell| {
+                            if let Some(s) = cell.borrow_mut().as_mut() {
+                                s.last_tooltip = format_tooltip(
+                                    &fresh.location.display_name(),
+                                    &fresh.snapshot,
+                                    fresh.offline_fallback,
+                                );
+                                s.loaded = fresh;
+                            }
+                        });
+                        update_position_and_paint(true);
+                    }
+                }
+            }
+            ID_QUIT => {
+                PostQuitMessage(0);
+            }
+            _ => {}
+        }
+    }
+
+    unsafe fn update_position_and_paint(force_paint: bool) {
+        let taskbar = FindWindowW(to_wide("Shell_TrayWnd").as_ptr(), null());
+        if taskbar.is_null() || IsWindow(taskbar) == 0 {
+            return;
+        }
+        let tray_notify = FindWindowExW(taskbar, null_mut(), to_wide("TrayNotifyWnd").as_ptr(), null());
+        if tray_notify.is_null() {
+            return;
+        }
+
+        let hwnd = STATE.with(|cell| cell.borrow().as_ref().map(|s| s.hwnd).unwrap_or(null_mut()));
+        if hwnd.is_null() {
+            return;
+        }
+
+        if IsWindowVisible(taskbar) == 0 {
+            ShowWindow(hwnd, SW_HIDE);
+            return;
+        }
+
+        let mut tb_rect: RECT = zeroed();
+        let mut notify_rect: RECT = zeroed();
+        if GetWindowRect(taskbar, &mut tb_rect) == 0 || GetWindowRect(tray_notify, &mut notify_rect) == 0 {
+            return;
+        }
+
+        let dpi = GetDpiForWindow(taskbar).max(96) as f32;
+        let dpi_scale = dpi / 96.0;
+        let height = (tb_rect.bottom - tb_rect.top).max(28);
+
+        let (temp, wmo, is_day, unit_sym, theme, hovering, new_theme) = STATE.with(|cell| {
+            let b = cell.borrow();
+            let s = b.as_ref().expect("state ativo");
+            let detected = resolve_theme(s.config.theme);
+            (
+                s.loaded.snapshot.current.temperature_2m,
+                s.loaded.snapshot.current.weather_code,
+                s.loaded.snapshot.current.is_day == 1,
+                s.loaded.snapshot.units.symbol(),
+                s.theme,
+                s.hovering,
+                detected,
+            )
+        });
+
+        let theme_changed = new_theme != theme;
+        if theme_changed {
+            STATE.with(|cell| {
+                if let Some(s) = cell.borrow_mut().as_mut() {
+                    s.theme = new_theme;
+                }
+            });
+        }
+        let active_theme = new_theme;
+        let label = format!("{}°{}", temp.round() as i32, unit_sym.trim_start_matches('°'));
+
+        let font_px = 18.0 * dpi_scale;
+        let pad_x = (10.0 * dpi_scale).round() as i32;
+        let icon_size = (22.0 * dpi_scale).round() as i32;
+        let gap = (7.0 * dpi_scale).round() as i32;
+
+        let text_w = RgbaImage::measure_text_px(&label, font_px).ceil() as i32;
+        let width = pad_x + icon_size + gap + text_w + pad_x;
+
+        // Encosta imediatamente à esquerda da área de notificação (seta `^`).
+        let x = notify_rect.left - width - (2.0 * dpi_scale).round() as i32;
+        let y = tb_rect.top;
+
+        let rect_changed = STATE.with(|cell| {
+            let b = cell.borrow();
+            let prev = b.as_ref().map(|s| s.last_rect).unwrap_or(zeroed());
+            prev.left != x || prev.top != y || prev.right != x + width || prev.bottom != y + height
+        });
+
+        if !force_paint && !rect_changed && !theme_changed {
+            // Reafirma TOPMOST sem repintar para não ficar atrás da barra de tarefas ao clicar nela.
+            SetWindowPos(
+                hwnd,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            );
+            return;
+        }
+
+        paint_layered(
+            hwnd,
+            x,
+            y,
+            width,
+            height,
+            &label,
+            font_px,
+            pad_x,
+            icon_size,
+            gap,
+            wmo,
+            is_day,
+            active_theme,
+            hovering,
+        );
+
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            x,
+            y,
+            width,
+            height,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+
+        STATE.with(|cell| {
+            if let Some(s) = cell.borrow_mut().as_mut() {
+                s.last_rect = RECT {
+                    left: x,
+                    top: y,
+                    right: x + width,
+                    bottom: y + height,
+                };
+            }
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    unsafe fn paint_layered(
+        hwnd: HWND,
+        x: i32,
+        y: i32,
+        width: i32,
+        height: i32,
+        label: &str,
+        font_px: f32,
+        pad_x: i32,
+        icon_size: i32,
+        gap: i32,
+        wmo: u8,
+        is_day: bool,
+        theme: ResolvedTheme,
+        hovering: bool,
+    ) {
+        let screen_dc = CreateCompatibleDC(null_mut());
+        let (dib, bits) = create_dib(screen_dc, width, height);
+        if dib.is_null() || bits.is_null() {
+            DeleteDC(screen_dc);
+            return;
+        }
+        let old_bmp = SelectObject(screen_dc, dib);
+
+        let mut img = RgbaImage::new(width as u32, height as u32);
+
+        // Fundo sutil (alpha = 1 em idle para receber cliques; realce suave no hover).
+        let bg_color = match (theme, hovering) {
+            (ResolvedTheme::Dark, true) => Color::rgba(255, 255, 255, 28),
+            (ResolvedTheme::Light, true) => Color::rgba(0, 0, 0, 20),
+            (_, false) => Color::rgba(0, 0, 0, 1),
+        };
+        img.fill_rect(0, 0, width, height, bg_color);
+
+        // 1. Ícone oficial Microsoft Fluent UI Emoji 3D.
+        let icon_cx = (pad_x as f32) + (icon_size as f32) * 0.5;
+        let icon_cy = (height as f32) * 0.5;
+        img.draw_weather_icon(wmo, is_day, icon_cx, icon_cy, (icon_size as f32) * 0.48, theme);
+
+        // 2. Temperatura em fonte Inter Medium (`ab_glyph`, sem franja RGB).
+        let fg = match theme {
+            ResolvedTheme::Dark => Color::rgba(255, 255, 255, 255),
+            ResolvedTheme::Light => Color::rgba(24, 24, 28, 255),
+        };
+        let text_x = (pad_x + icon_size + gap) as f32;
+        img.draw_text_px(label, text_x, (height as f32) * 0.5, font_px, fg);
+
+        // Converte RGBA -> BGRA pré-multiplicado exigido por UpdateLayeredWindow.
+        let out_slice = std::slice::from_raw_parts_mut(bits, (width * height * 4) as usize);
+        for (dst, src) in out_slice.chunks_exact_mut(4).zip(img.pixels.chunks_exact(4)) {
+            let a = f32::from(src[3]) / 255.0;
+            dst[0] = (f32::from(src[2]) * a).round() as u8;
+            dst[1] = (f32::from(src[1]) * a).round() as u8;
+            dst[2] = (f32::from(src[0]) * a).round() as u8;
+            dst[3] = src[3];
+        }
+
+        let pt_dst = POINT { x, y };
+        let size = SIZE { cx: width, cy: height };
+        let pt_src = POINT { x: 0, y: 0 };
+        let blend = BLENDFUNCTION {
+            BlendOp: AC_SRC_OVER as u8,
+            BlendFlags: 0,
+            SourceConstantAlpha: 255,
+            AlphaFormat: AC_SRC_ALPHA as u8,
+        };
+
+        UpdateLayeredWindow(
+            hwnd,
+            null_mut(),
+            &pt_dst,
+            &size,
+            screen_dc,
+            &pt_src,
+            0,
+            &blend,
+            ULW_ALPHA,
+        );
+
+        SelectObject(screen_dc, old_bmp);
+        DeleteObject(dib);
+        DeleteDC(screen_dc);
+    }
+
+    unsafe fn create_dib(hdc: HDC, width: i32, height: i32) -> (HBITMAP, *mut u8) {
+        let bmi = BITMAPINFO {
+            bmiHeader: BITMAPINFOHEADER {
+                biSize: size_of::<BITMAPINFOHEADER>() as u32,
+                biWidth: width,
+                biHeight: -height, // top-down
+                biPlanes: 1,
+                biBitCount: 32,
+                biCompression: BI_RGB,
+                biSizeImage: 0,
+                biXPelsPerMeter: 0,
+                biYPelsPerMeter: 0,
+                biClrUsed: 0,
+                biClrImportant: 0,
+            },
+            bmiColors: [zeroed()],
+        };
+        let mut bits: *mut std::ffi::c_void = null_mut();
+        let hbm = CreateDIBSection(hdc, &bmi, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
+        (hbm, bits.cast::<u8>())
+    }
+
+    fn to_wide(s: &str) -> Vec<u16> {
+        s.encode_utf16().chain(std::iter::once(0)).collect()
+    }
+}
+
+#[cfg(windows)]
+pub use win::run_widget;
+
+#[cfg(not(windows))]
+pub fn run_widget(
+    _config: crate::core::config::Config,
+    _cache_path: std::path::PathBuf,
+) -> Result<(), String> {
+    Err("Widget de barra de tarefas Win32 disponível apenas no Windows.".to_string())
+}

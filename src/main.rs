@@ -1,29 +1,29 @@
 mod core;
+mod platform;
 
 use std::env;
+use std::path::PathBuf;
 use std::process::ExitCode;
 
 use core::cache::default_cache_path;
 use core::config::{default_config_path, Config};
+use core::renderer::{render_tray_icon, IconLayout, ResolvedTheme};
 use core::weather::{format_tooltip, wmo_description};
 use core::{load_weather, LoadOptions, LoadedWeather};
 
 fn main() -> ExitCode {
     let args: Vec<String> = env::args().skip(1).collect();
     let dump = args.iter().any(|a| a == "--dump");
+    let preview = args.iter().any(|a| a == "--preview");
     let json_output = args.iter().any(|a| a == "--json");
     let force_refresh = args
         .iter()
         .any(|a| a == "--force-refresh" || a == "--refresh");
     let simulate_offline = args.iter().any(|a| a == "--offline");
+    let layout_override = parse_layout_arg(&args);
 
-    if !dump {
-        println!(
-            "clima-tray v{} — Etapa 1 (core CLI).\n\
-             Use `clima-tray --dump` [--json] [--force-refresh] [--offline] para testar.",
-            env!("CARGO_PKG_VERSION")
-        );
-        return ExitCode::SUCCESS;
+    if preview {
+        return generate_previews();
     }
 
     let config_path = default_config_path();
@@ -37,29 +37,81 @@ fn main() -> ExitCode {
         }
     };
 
-    let options = LoadOptions {
-        force_refresh,
-        simulate_offline,
-    };
+    if dump {
+        let options = LoadOptions {
+            force_refresh,
+            simulate_offline,
+        };
 
-    let loaded = match load_weather(&config, &cache_path, options) {
-        Ok(data) => data,
-        Err(err) => {
-            eprintln!("erro: {err}");
-            return ExitCode::FAILURE;
-        }
-    };
-
-    if json_output {
-        match serde_json::to_string_pretty(&loaded.snapshot) {
-            Ok(s) => println!("{s}"),
+        let loaded = match load_weather(&config, &cache_path, options) {
+            Ok(data) => data,
             Err(err) => {
-                eprintln!("erro ao serializar JSON: {err}");
+                eprintln!("erro: {err}");
                 return ExitCode::FAILURE;
             }
+        };
+
+        if json_output {
+            match serde_json::to_string_pretty(&loaded.snapshot) {
+                Ok(s) => println!("{s}"),
+                Err(err) => {
+                    eprintln!("erro ao serializar JSON: {err}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        } else {
+            print_summary(&loaded, &config_path, &cache_path);
         }
+
+        return ExitCode::SUCCESS;
+    }
+
+    let initial_layout = layout_override.unwrap_or(config.icon_layout);
+    let tray_only = args.iter().any(|a| a == "--tray-only");
+
+    let run_result = if cfg!(windows) && !tray_only {
+        platform::taskbar_widget::run_widget(config, cache_path)
     } else {
-        print_summary(&loaded, &config_path, &cache_path);
+        platform::tray::run_tray(config, cache_path, initial_layout)
+    };
+
+    if let Err(err) = run_result {
+        eprintln!("erro ao executar clima-tray: {err}");
+        return ExitCode::FAILURE;
+    }
+
+    ExitCode::SUCCESS
+}
+
+fn parse_layout_arg(args: &[String]) -> Option<IconLayout> {
+    let pos = args.iter().position(|a| a == "--layout")?;
+    let val = args.get(pos + 1)?;
+    match val.as_str() {
+        "side_by_side" | "side-by-side" => Some(IconLayout::SideBySide),
+        "stacked" => Some(IconLayout::Stacked),
+        _ => None,
+    }
+}
+
+fn generate_previews() -> ExitCode {
+    let out_dir = PathBuf::from("target").join("preview");
+    let cases = [
+        ("side_clear_dark.bmp", 32.0, 0, true, ResolvedTheme::Dark, IconLayout::SideBySide),
+        ("side_rain_dark.bmp", 19.0, 61, true, ResolvedTheme::Dark, IconLayout::SideBySide),
+        ("side_partly_light.bmp", 24.0, 2, true, ResolvedTheme::Light, IconLayout::SideBySide),
+        ("stacked_clear_dark.bmp", 32.0, 0, true, ResolvedTheme::Dark, IconLayout::Stacked),
+        ("stacked_rain_dark.bmp", 19.0, 61, true, ResolvedTheme::Dark, IconLayout::Stacked),
+        ("stacked_night_dark.bmp", 14.0, 0, false, ResolvedTheme::Dark, IconLayout::Stacked),
+    ];
+
+    for (name, temp, wmo, is_day, theme, layout) in cases {
+        let img = render_tray_icon(temp, wmo, is_day, theme, layout);
+        let path = out_dir.join(name);
+        if let Err(err) = img.save_bmp(&path) {
+            eprintln!("erro ao gerar preview {name}: {err}");
+            return ExitCode::FAILURE;
+        }
+        println!("preview salvo: {}", path.display());
     }
 
     ExitCode::SUCCESS

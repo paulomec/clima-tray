@@ -4,6 +4,8 @@ use std::path::{Path, PathBuf};
 use directories::ProjectDirs;
 use serde::{Deserialize, Serialize};
 
+use super::renderer::IconLayout;
+
 pub const MIN_INTERVAL_MINUTES: u32 = 15;
 pub const MAX_INTERVAL_MINUTES: u32 = 30;
 pub const DEFAULT_INTERVAL_MINUTES: u32 = 20;
@@ -25,6 +27,9 @@ units = "celsius"
 
 # Tema do ícone na bandeja: "auto", "dark" ou "light"
 theme = "auto"
+
+# Layout do ícone: "side_by_side" (ícone + temp) ou "stacked" (empilhado)
+icon_layout = "side_by_side"
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -78,6 +83,7 @@ pub struct Config {
     pub interval_minutes: u32,
     pub units: Units,
     pub theme: ThemeMode,
+    pub icon_layout: IconLayout,
 }
 
 impl Default for Config {
@@ -90,6 +96,7 @@ impl Default for Config {
             interval_minutes: DEFAULT_INTERVAL_MINUTES,
             units: Units::Celsius,
             theme: ThemeMode::Auto,
+            icon_layout: IconLayout::SideBySide,
         }
     }
 }
