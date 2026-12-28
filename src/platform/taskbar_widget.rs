@@ -37,12 +37,12 @@ mod win {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
         DispatchMessageW, EnumChildWindows, EnumWindows, FindWindowExW, FindWindowW,
-        GetClassNameW, GetCursorPos, GetMessageW, GetWindowRect, IsWindow, IsWindowVisible,
-        LoadCursorW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
-        RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-        TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        HWND_TOPMOST, IDC_ARROW, MB_ICONINFORMATION, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP,
-        MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        GetClassNameW, GetCursorPos, GetMessageW, GetWindowLongPtrW, GetWindowRect, IsWindow,
+        IsWindowVisible, LoadCursorW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+        RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowLongPtrW, SetWindowPos,
+        ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+        GWLP_HWNDPARENT, HWND_TOPMOST, IDC_ARROW, MB_ICONINFORMATION, MB_YESNO, MF_CHECKED,
+        MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SWP_NOACTIVATE,
         SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY,
         TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE,
         WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
@@ -158,6 +158,7 @@ mod win {
 
             let taskbar_created_msg = RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr());
 
+            let taskbar = FindWindowW(to_wide("Shell_TrayWnd").as_ptr(), null());
             let hwnd = CreateWindowExW(
                 WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
                 class_name.as_ptr(),
@@ -167,7 +168,7 @@ mod win {
                 0,
                 110,
                 40,
-                null_mut(),
+                taskbar,
                 null_mut(),
                 hinstance,
                 null(),
@@ -792,6 +793,12 @@ mod win {
             return;
         }
 
+        // Mantém `Shell_TrayWnd` como owner para que o gerenciador de janelas nunca
+        // coloque a barra de tarefas na frente do widget ao clicar nela (zero flicker).
+        if GetWindowLongPtrW(hwnd, GWLP_HWNDPARENT) != taskbar as isize {
+            SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, taskbar as isize);
+        }
+
         if IsWindowVisible(taskbar) == 0 {
             ShowWindow(hwnd, SW_HIDE);
             return;
@@ -876,18 +883,6 @@ mod win {
         });
 
         if !force_paint && !rect_changed && !theme_changed {
-            if !popup::is_open() {
-                // Reafirma TOPMOST sem repintar para não ficar atrás da barra de tarefas ao clicar nela.
-                SetWindowPos(
-                    hwnd,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                );
-            }
             return;
         }
 
