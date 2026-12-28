@@ -54,14 +54,16 @@ mod win {
     use crate::core::{load_weather, LoadOptions, LoadedWeather};
     use crate::platform::autostart;
     use crate::platform::theme::resolve_theme;
+    use crate::popup::settings_win32 as settings;
     use crate::popup::win32 as popup;
 
     const TIMER_REPOSITION: usize = 1;
     const REPOSITION_INTERVAL_MS: u32 = 500;
     const WM_APP_WEATHER_UPDATED: u32 = WM_APP + 1;
+    const WM_APP_CONFIG_UPDATED: u32 = WM_APP + 2;
     const ID_OPEN_POPUP: usize = 1000;
     const ID_REFRESH: usize = 1001;
-    const ID_OPEN_CONFIG: usize = 1002;
+    const ID_SETTINGS: usize = 1002;
     const ID_AUTOSTART: usize = 1003;
     const ID_QUIT: usize = 1004;
     const ID_SHIFT_LEFT: usize = 1010;
@@ -70,7 +72,7 @@ mod win {
     const OFFSET_STEP_PX: i32 = 40;
 
     enum WorkerCmd {
-        Refresh,
+        Refresh(Config),
         Quit,
     }
 
@@ -168,26 +170,32 @@ mod win {
             let (worker_tx, worker_rx) = mpsc::channel::<WorkerCmd>();
             let (weather_tx, weather_rx) = mpsc::channel::<LoadedWeather>();
 
-            let worker_config = config.clone();
+            let mut worker_config = config.clone();
             let worker_cache = cache_path.clone();
-            let poll_interval = Duration::from_secs(config.effective_interval_secs());
+            let mut poll_interval = Duration::from_secs(config.effective_interval_secs());
             let hwnd_val = hwnd as isize;
 
             let worker_handle = thread::spawn(move || loop {
-                match worker_rx.recv_timeout(poll_interval) {
+                let should_fetch = match worker_rx.recv_timeout(poll_interval) {
                     Ok(WorkerCmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
-                    Ok(WorkerCmd::Refresh) | Err(RecvTimeoutError::Timeout) => {
-                        if let Ok(fresh) = load_weather(
-                            &worker_config,
-                            &worker_cache,
-                            LoadOptions {
-                                force_refresh: true,
-                                simulate_offline: false,
-                            },
-                        ) {
-                            if weather_tx.send(fresh).is_ok() {
-                                PostMessageW(hwnd_val as HWND, WM_APP_WEATHER_UPDATED, 0, 0);
-                            }
+                    Ok(WorkerCmd::Refresh(new_cfg)) => {
+                        poll_interval = Duration::from_secs(new_cfg.effective_interval_secs());
+                        worker_config = new_cfg;
+                        true
+                    }
+                    Err(RecvTimeoutError::Timeout) => true,
+                };
+                if should_fetch {
+                    if let Ok(fresh) = load_weather(
+                        &worker_config,
+                        &worker_cache,
+                        LoadOptions {
+                            force_refresh: true,
+                            simulate_offline: false,
+                        },
+                    ) {
+                        if weather_tx.send(fresh).is_ok() {
+                            PostMessageW(hwnd_val as HWND, WM_APP_WEATHER_UPDATED, 0, 0);
                         }
                     }
                 }
@@ -258,6 +266,20 @@ mod win {
         }
 
         match msg {
+            WM_APP_CONFIG_UPDATED => {
+                let maybe_cfg = Config::load_or_create(&default_config_path()).ok();
+                if let Some(new_cfg) = maybe_cfg {
+                    STATE.with(|cell| {
+                        if let Some(s) = cell.borrow_mut().as_mut() {
+                            s.theme = resolve_theme(new_cfg.theme);
+                            s.config = new_cfg.clone();
+                            let _ = s.worker_tx.send(WorkerCmd::Refresh(new_cfg));
+                        }
+                    });
+                    update_position_and_paint(true);
+                }
+                0
+            }
             WM_APP_WEATHER_UPDATED => {
                 let mut updated = false;
                 STATE.with(|cell| {
@@ -425,8 +447,8 @@ mod win {
         AppendMenuW(
             menu,
             MF_STRING,
-            ID_OPEN_CONFIG,
-            to_wide("Abrir config.toml").as_ptr(),
+            ID_SETTINGS,
+            to_wide("Configurações...").as_ptr(),
         );
         let auto_flag = if autostart::is_enabled() {
             MF_CHECKED
@@ -463,7 +485,7 @@ mod win {
             ID_REFRESH => {
                 STATE.with(|cell| {
                     if let Some(s) = cell.borrow().as_ref() {
-                        let _ = s.worker_tx.send(WorkerCmd::Refresh);
+                        let _ = s.worker_tx.send(WorkerCmd::Refresh(s.config.clone()));
                     }
                 });
             }
@@ -476,9 +498,11 @@ mod win {
             ID_SHIFT_RESET => {
                 set_offset_x(0);
             }
-            ID_OPEN_CONFIG => {
-                let path = default_config_path();
-                let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+            ID_SETTINGS => {
+                let maybe_cfg = STATE.with(|cell| cell.borrow().as_ref().map(|s| s.config.clone()));
+                if let Some(cfg) = maybe_cfg {
+                    settings::open(hwnd, &cfg, WM_APP_CONFIG_UPDATED);
+                }
             }
             ID_AUTOSTART => {
                 let _ = autostart::toggle();
