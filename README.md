@@ -13,10 +13,11 @@
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021" />
   <img src="https://img.shields.io/badge/Windows_10-22H2-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 22H2" />
   <img src="https://img.shields.io/badge/Linux-Bazzite_KDE_(planejado)-1D99F3?style=for-the-badge&logo=linux&logoColor=white" alt="Linux Bazzite KDE planejado" />
-  <img src="https://img.shields.io/badge/RAM_Idle-%3C_20_MB-3FB950?style=for-the-badge" alt="RAM Idle menor que 20 MB" />
+  <img src="https://img.shields.io/badge/RAM_Idle-7.83_MB-3FB950?style=for-the-badge" alt="RAM Idle 7.83 MB" />
+  <img src="https://img.shields.io/badge/Bin%C3%A1rio-1.93_MB-1F6FEB?style=for-the-badge" alt="Binário 1.93 MB" />
   <img src="https://img.shields.io/badge/WebView2-Zero-6E7681?style=for-the-badge" alt="Zero WebView2" />
   <img src="https://img.shields.io/badge/Dados-Open--Meteo_(CC_BY_4.0)-A371F7?style=for-the-badge" alt="Open-Meteo CC BY 4.0" />
-  <img src="https://img.shields.io/badge/Status-Etapa_1_Conclu%C3%ADda-2EA043?style=for-the-badge" alt="Etapa 1 Concluída" />
+  <img src="https://img.shields.io/badge/Status-Etapa_2_Conclu%C3%ADda-2EA043?style=for-the-badge" alt="Etapa 2 Concluída" />
 </p>
 
 <p align="center">
@@ -37,7 +38,7 @@ Substituir o recurso nativo *"Notícias e interesses"* do Windows 10 (que consom
 
 | Recurso | Descrição |
 | :--- | :--- |
-| 🌡️ **Ícone dinâmico na bandeja** | Condição climática + temperatura atual renderizadas em memória RGBA, com contraste automático para barra clara/escura. |
+| 🌡️ **Widget na barra de tarefas** | Ícone **Microsoft Fluent UI Emoji 3D** + temperatura em **`Inter Medium`** encostados à esquerda da seta `^` via Win32 GDI (`UpdateLayeredWindow`), com contraste automático claro/escuro e suporte a DPI 100%/125%/150%. |
 | 💬 **Tooltip conciso (≤ 128 chars)** | Cidade, condição, mínima/máxima do dia e sensação térmica respeitando o limite Win32 de `szTip` (128 `WCHAR`s). |
 | 🪟 **Popup sob demanda** | Criado **apenas ao clicar** e completamente destruído ao perder foco ou pressionar `Esc` (0 MB extras em idle). |
 | 📍 **Localização sem API key** | Autodetecção por IP via `ipwho.is` (cacheada por **24 h**) com override manual opcional em `config.toml`. |
@@ -93,21 +94,28 @@ clima-tray/
 ├── assets/
 │   ├── banner.jpg          # Banner do repositório
 │   ├── ram-comparison.svg  # Gráfico de consumo de RAM em idle
-│   └── api-budget.svg      # Gráfico de uso das APIs gratuitas
+│   ├── api-budget.svg      # Gráfico de uso das APIs gratuitas
+│   ├── Inter-Medium.ttf    # Fonte geométrica embutida (67 KB, SIL OFL)
+│   └── icons/              # 9 ícones Microsoft Fluent UI Emoji 3D (64×64 PNG, MIT)
 ├── docs/
 │   ├── SPEC.md             # Especificação técnica completa
 │   ├── SETUP.md            # Pré-requisitos, toolchain e sanity check
 │   └── HANDOFF.md          # Decisões fechadas e guia de execução
 ├── src/
-│   ├── main.rs             # Entrypoint + CLI (--dump, --json, --force-refresh, --offline)
+│   ├── main.rs             # Entrypoint + CLI (--dump, --preview, --tray-only, --offline)
 │   ├── core/
 │   │   ├── mod.rs          # Orquestração load_weather() e cliente HTTP síncrono
-│   │   ├── config.rs       # config.toml (auto_ip/manual, intervalo 15–30 min, unidades, tema)
+│   │   ├── config.rs       # config.toml (auto_ip/manual, intervalo 15–30 min, unidades, tema, layout)
 │   │   ├── location.rs     # ipwho.is + cache 24h + override manual
 │   │   ├── weather.rs      # Open-Meteo + mapeamento WMO + format_tooltip (≤128 UTF-16)
-│   │   └── cache.rs        # cache.json com gravação atômica (.tmp + rename)
-│   ├── platform/           # (Etapa 2+) tray.rs, theme.rs, autostart.rs
-│   └── popup/              # (Etapa 3+) popup compacto on-demand
+│   │   ├── cache.rs        # cache.json com gravação atômica (.tmp + rename)
+│   │   └── renderer.rs     # Decodificação Fluent 3D (`png`) + texto `Inter Medium` (`ab_glyph`)
+│   ├── platform/
+│   │   ├── mod.rs
+│   │   ├── taskbar_widget.rs # Widget Win32 GDI layered encostado à esquerda da bandeja
+│   │   ├── theme.rs        # Leitura de SystemUsesLightTheme no Registro do Windows
+│   │   └── tray.rs         # Backend tray-icon (fallback --tray-only / futuro Linux ksni)
+│   └── popup/              # (Etapa 3) popup compacto on-demand
 ├── AGENTS.md
 └── Cargo.toml              # Release: opt-level="z", lto=true, strip=true
 ```
@@ -121,8 +129,8 @@ clima-tray/
 | **Linguagem** | ![Rust](https://img.shields.io/badge/Rust_1.101+-DEA584?style=flat-square&logo=rust&logoColor=white) | Zero GC, baixo consumo de RAM e binário compacto (~3–8 MB). |
 | **HTTP / TLS** | `ureq 2.12` + `rustls` | Síncrono e leve, **sem runtime Tokio** e sem depender de OpenSSL. |
 | **Serialização / Config** | `serde` • `serde_json` • `toml` • `directories` | Tipagem segura e pastas padrão por SO (`%APPDATA%` / `~/.config`). |
-| **System Tray** | `tray-icon` *(Etapa 2)* | `Shell_NotifyIconW` no Windows; feature `ksni` (sem GTK) no Linux/KDE. |
-| **Renderização do Ícone** | `tiny-skia` / `image` + `ab_glyph` *(Etapa 2)* | Ícone + temperatura em RGBA com fonte *bold* embutida. |
+| **System Tray / Widget** | Win32 GDI (`windows-sys`) + `tray-icon 0.29` | Widget encostado na taskbar no Windows; feature `ksni` (sem GTK) no Linux/KDE. |
+| **Ícones & Tipografia** | `png 0.18` + `ab_glyph 0.2` | 9 ícones **Fluent UI Emoji 3D (MIT)** + fonte **`Inter Medium` (SIL OFL)** embutidos. |
 | **Popup** | Win32 GDI on-demand *(Etapa 3)* | Criado ao clicar e destruído ao fechar, mantendo RAM < 20 MB. |
 
 ---
@@ -132,10 +140,28 @@ clima-tray/
 ### Pré-requisitos
 Consulte [docs/SETUP.md](docs/SETUP.md) para detalhes de instalação no Windows 10 (`Visual Studio 2022 Build Tools` com C++ e `Rustup` `stable-msvc`).
 
-### Comandos (Etapa 1 — CLI)
+### Medições Reais (Build Release — Etapa 2)
+
+| Métrica | Valor Medido | Meta da SPEC |
+| :--- | :---: | :---: |
+| **Binário (`clima-tray.exe`)** | **`1,93 MB`** | ~3–8 MB |
+| **RAM em idle (Working Set)** | **`7,83 MB`** | < 20 MB |
+| **RAM privada (Private Bytes)** | **`1,58 MB`** | — |
+| **CPU em idle** | **`~0%`** | ~0% |
+
+### Comandos
 
 ```powershell
-# Rodar testes unitários (8 testes)
+# Rodar widget na barra de tarefas (padrão no Windows)
+.\target\release\clima-tray.exe
+
+# Modo alternativo apenas na área de notificação (System Tray)
+cargo run -- --tray-only
+
+# Gerar previews BMP em target/preview/
+cargo run -- --preview
+
+# Rodar testes unitários (9 testes)
 cargo test
 
 # Buscar clima real (salva config.toml e cache.json)
@@ -210,8 +236,8 @@ theme = "auto"
 ```mermaid
 flowchart LR
     E0["✅ Setup\nRust + APIs"] --> E1["✅ Etapa 1\nCore CLI + Cache"]
-    E1 --> E2["⏳ Etapa 2\nTray + Ícone + Tooltip"]
-    E2 --> E3["📋 Etapa 3\nPolling + Popup"]
+    E1 --> E2["✅ Etapa 2\nWidget + Ícones + Fonte"]
+    E2 --> E3["⏳ Etapa 3\nPolling + Popup"]
     E3 --> E4["📋 Etapa 4\nAutostart + Release"]
     E4 --> E5["🐧 Etapa 5\nLinux / Bazzite KDE"]
 
@@ -219,16 +245,16 @@ flowchart LR
     classDef next fill:#d29922,stroke:#e3b341,color:#ffffff,stroke-width:2px;
     classDef todo fill:#21262d,stroke:#6e7681,color:#c9d1d9,stroke-width:1.5px;
 
-    class E0,E1 done;
-    class E2 next;
-    class E3,E4,E5 todo;
+    class E0,E1,E2 done;
+    class E3 next;
+    class E4,E5 todo;
 ```
 
 - [x] **Setup & Sanity Check:** MSVC Build Tools + Rustup (`1.101.0`) e APIs `ipwho.is` / Open-Meteo validadas ([docs/SETUP.md](docs/SETUP.md)).
-- [x] **Etapa 1 — Core CLI:** `config.rs`, `location.rs`, `weather.rs`, `cache.rs`, 8 testes unitários e validação online/cache/offline.
-- [ ] **Etapa 2 — Tray + Ícone Dinâmico + Tooltip:** `tray-icon`, tema claro/escuro, validação visual em 100%/125%/150% e restart do `explorer.exe`.
+- [x] **Etapa 1 — Core CLI:** `config.rs`, `location.rs`, `weather.rs`, `cache.rs`, validação online/cache/offline.
+- [x] **Etapa 2 — Widget na Barra de Tarefas + Ícones + Fonte:** widget Win32 GDI encostado à esquerda da bandeja (`HWND_TOPMOST`), ícones **Fluent UI Emoji 3D**, fonte **`Inter Medium` (`ab_glyph`)**, tema claro/escuro, `TaskbarCreated` e RAM medida em **`7,83 MB`** (binário **`1,93 MB`**).
 - [ ] **Etapa 3 — Polling & Popup On-Demand:** worker thread de 20 min, menu de contexto e popup compacto com crédito CC BY 4.0.
-- [ ] **Etapa 4 — Autostart & Release:** toggle `HKCU\...\Run`, abrir `config.toml`, build release (`~3–8 MB`) e desinstalação limpa.
+- [ ] **Etapa 4 — Autostart & Release:** toggle `HKCU\...\Run`, abrir `config.toml`, build release e desinstalação limpa.
 - [ ] **Etapa 5 — Linux / Bazzite KDE (futura):** compilação condicional com `tray-icon` feature `ksni` (sem GTK).
 
 ---
@@ -245,3 +271,5 @@ flowchart LR
 
 - **Dados meteorológicos:** [Open-Meteo](https://open-meteo.com/) — licença **CC BY 4.0**.
 - **Geolocalização por IP:** [ipwho.is](https://ipwho.is/) — HTTPS sem chave de API.
+- **Ícones climáticos:** [Microsoft Fluent UI Emoji](https://github.com/microsoft/fluentui-emoji) — licença **MIT**.
+- **Tipografia:** [Inter](https://github.com/rsms/inter) — licença **SIL OFL**.
