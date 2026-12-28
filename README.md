@@ -286,6 +286,21 @@ flowchart LR
 
 ---
 
+## 🛠️ Lição Técnica — Widget `WS_CHILD` sem flicker no Windows
+
+Para referência em futuros utilitários de barra de tarefas no Windows 10/11, a forma correta de embutir um widget visual ao lado da bandeja **sem flicker, sem `HWND_TOPMOST` e sem sobrepor menus/tela cheia** é:
+
+1. **Criar em 2 passos** (o Windows bloqueia `CreateWindowExW(WS_CHILD)` direto com pai cross-process):
+   - `CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, ..., WS_POPUP, ..., null_mut())`
+   - `SetParent(hwnd, shell_tray_wnd)`
+   - `SetWindowLongPtrW(hwnd, GWL_STYLE, WS_CHILD | WS_CLIPSIBLINGS)`
+2. **Converter coordenadas de tela para cliente** da barra via `ScreenToClient(shell_tray_wnd, &pt)` antes de chamar `UpdateLayeredWindow` e `SetWindowPos(hwnd, HWND_TOP, ...)`.
+3. **Evitar `GWLP_HWNDPARENT` e `HWND_TOPMOST`:** como o widget é filho real de `Shell_TrayWnd`, menus sempre aparecem por cima, o clique na barra não causa flicker e o comportamento da barra de tarefas permanece 100% nativo.
+4. **Proteções complementares:** usar guarda `menu_open` durante `TrackPopupMenu`, `is_fullscreen_active()` (`GetForegroundWindow` + `GetMonitorInfoW`) e `EnumWindows` + `EnumChildWindows(Shell_TrayWnd)` com `offset_x` configurável para evitar colisão com outros widgets.
+5. **Auto-updater sem HTTP 403:** consultar o redirecionamento `302` de `https://github.com/<owner>/<repo>/releases/latest` em vez da API REST (`api.github.com`, limitada a 60 req/h por IP).
+
+---
+
 ## 📄 Documentação
 
 - [docs/SPEC.md](docs/SPEC.md) — Requisitos, restrições críticas e critérios de aceite.

@@ -1,6 +1,6 @@
 [package]
 name = "clima-tray"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2021"
 description = "Widget minimalista de previsão do tempo na bandeja do sistema (Windows 10 e futuro Linux/KDE)."
 

@@ -14,8 +14,9 @@ mod win {
     };
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetMonitorInfoW,
-        MonitorFromWindow, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER,
-        BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        MonitorFromWindow, ScreenToClient, SelectObject, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO,
+        BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP, HDC, MONITORINFO,
+        MONITOR_DEFAULTTONEAREST,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 
@@ -37,16 +38,16 @@ mod win {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
         DispatchMessageW, EnumChildWindows, EnumWindows, FindWindowExW, FindWindowW,
-        GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindow, GetWindowRect,
-        IsWindow, IsWindowVisible, LoadCursorW, MessageBoxW, PostMessageW, PostQuitMessage,
-        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos,
-        ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        GW_HWNDPREV, HWND_TOPMOST, IDC_ARROW, MB_ICONINFORMATION, MB_YESNO, MF_CHECKED, MF_GRAYED,
-        MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE,
-        SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
+        GetClassNameW, GetCursorPos, GetForegroundWindow, GetMessageW, GetWindowRect, IsWindow,
+        IsWindowVisible, LoadCursorW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+        RegisterWindowMessageW, SetForegroundWindow, SetParent, SetTimer, SetWindowLongPtrW,
+        SetWindowPos, ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow,
+        CS_HREDRAW, CS_VREDRAW, GWL_STYLE, HWND_TOP, IDC_ARROW, MB_ICONINFORMATION, MB_YESNO,
+        MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG,
+        SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN,
         TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONUP,
-        WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_CHILD, WS_CLIPSIBLINGS,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_POPUP,
     };
 
     use crate::core::config::{default_config_path, Config};
@@ -159,8 +160,10 @@ mod win {
 
             let taskbar_created_msg = RegisterWindowMessageW(to_wide("TaskbarCreated").as_ptr());
 
+            // Cria como WS_POPUP primeiro (Windows bloqueia CreateWindowExW(WS_CHILD) cross-process)
+            // e em seguida anexa como filho real de Shell_TrayWnd via SetParent + GWL_STYLE.
             let hwnd = CreateWindowExW(
-                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
                 class_name.as_ptr(),
                 to_wide(&initial_tooltip).as_ptr(),
                 WS_POPUP,
@@ -176,6 +179,12 @@ mod win {
 
             if hwnd.is_null() {
                 return Err("Falha ao criar janela do widget na barra de tarefas.".to_string());
+            }
+
+            let taskbar = FindWindowW(to_wide("Shell_TrayWnd").as_ptr(), null());
+            if !taskbar.is_null() {
+                SetParent(hwnd, taskbar);
+                SetWindowLongPtrW(hwnd, GWL_STYLE, (WS_CHILD | WS_CLIPSIBLINGS) as isize);
             }
 
             let (worker_tx, worker_rx) = mpsc::channel::<WorkerCmd>();
@@ -731,17 +740,6 @@ mod win {
             && fg_rect.bottom >= mi.rcMonitor.bottom
     }
 
-    unsafe fn is_window_above(self_hwnd: HWND, target: HWND) -> bool {
-        let mut cur = GetWindow(self_hwnd, GW_HWNDPREV);
-        while !cur.is_null() {
-            if cur == target {
-                return true;
-            }
-            cur = GetWindow(cur, GW_HWNDPREV);
-        }
-        false
-    }
-
     unsafe fn adjust_offset_x(delta: i32) {
         let maybe_cfg = STATE.with(|cell| {
             let mut b = cell.borrow_mut();
@@ -932,6 +930,9 @@ mod win {
         let x = search.candidate_x;
         let y = tb_rect.top;
 
+        let mut pt_client = POINT { x, y };
+        ScreenToClient(taskbar, &mut pt_client);
+
         let rect_changed = STATE.with(|cell| {
             let b = cell.borrow();
             let prev = b.as_ref().map(|s| s.last_rect).unwrap_or(zeroed());
@@ -940,26 +941,13 @@ mod win {
 
         let is_vis = IsWindowVisible(hwnd) != 0;
         if !force_paint && !rect_changed && !theme_changed && is_vis {
-            // Reafirma TOPMOST apenas se `Shell_TrayWnd` tiver subido acima do widget
-            // e o menu/popup não estiverem abertos.
-            if !popup::is_open() && is_window_above(hwnd, taskbar) {
-                SetWindowPos(
-                    hwnd,
-                    HWND_TOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-                );
-            }
             return;
         }
 
         paint_layered(
             hwnd,
-            x,
-            y,
+            pt_client.x,
+            pt_client.y,
             width,
             height,
             &label,
@@ -975,9 +963,9 @@ mod win {
 
         SetWindowPos(
             hwnd,
-            HWND_TOPMOST,
-            x,
-            y,
+            HWND_TOP,
+            pt_client.x,
+            pt_client.y,
             width,
             height,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
