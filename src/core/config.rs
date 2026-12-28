@@ -30,6 +30,10 @@ theme = "auto"
 
 # Layout do ícone: "side_by_side" (ícone + temp) ou "stacked" (empilhado)
 icon_layout = "side_by_side"
+
+# Ajuste horizontal em pixels na barra de tarefas (positivo = mais à esquerda)
+# Útil no Windows 11 ou quando há outros widgets próximos à bandeja
+offset_x = 0
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -84,6 +88,7 @@ pub struct Config {
     pub units: Units,
     pub theme: ThemeMode,
     pub icon_layout: IconLayout,
+    pub offset_x: i32,
 }
 
 impl Default for Config {
@@ -97,6 +102,7 @@ impl Default for Config {
             units: Units::Celsius,
             theme: ThemeMode::Auto,
             icon_layout: IconLayout::SideBySide,
+            offset_x: 0,
         }
     }
 }
@@ -141,6 +147,22 @@ impl Config {
         let content = fs::read_to_string(path)
             .map_err(|e| format!("Não foi possível ler {}: {e}", path.display()))?;
         Self::parse_toml(&content)
+    }
+
+    /// Salva a configuração atual em `config.toml`.
+    pub fn save(&self, path: &Path) -> Result<(), String> {
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent).map_err(|e| {
+                format!(
+                    "Não foi possível criar diretório {}: {e}",
+                    parent.display()
+                )
+            })?;
+        }
+        let body = toml::to_string_pretty(self)
+            .map_err(|e| format!("Falha ao serializar config.toml: {e}"))?;
+        fs::write(path, body)
+            .map_err(|e| format!("Falha ao gravar {}: {e}", path.display()))
     }
 }
 

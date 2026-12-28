@@ -1,5 +1,5 @@
 #define MyAppName "Clima Tray"
-#define MyAppVersion "0.1.0"
+#define MyAppVersion "0.1.1"
 #define MyAppPublisher "paulomec"
 #define MyAppURL "https://github.com/paulomec/clima-tray"
 #define MyAppExeName "clima-tray.exe"

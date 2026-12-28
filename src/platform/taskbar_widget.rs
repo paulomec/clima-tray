@@ -9,8 +9,8 @@ mod win {
     use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{
-        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
-        WPARAM,
+        BOOL, CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT,
+        SIZE, WPARAM,
     };
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
@@ -36,15 +36,16 @@ mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-        DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
-        IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
-        RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
-        TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
-        MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
-        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA,
-        WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
-        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW,
+        GetWindowRect, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage,
+        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos,
+        ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+        HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
+        MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
+        SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
+        TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
+        WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+        WS_POPUP,
     };
 
     use crate::core::config::{default_config_path, Config};
@@ -63,6 +64,10 @@ mod win {
     const ID_OPEN_CONFIG: usize = 1002;
     const ID_AUTOSTART: usize = 1003;
     const ID_QUIT: usize = 1004;
+    const ID_SHIFT_LEFT: usize = 1010;
+    const ID_SHIFT_RIGHT: usize = 1011;
+    const ID_SHIFT_RESET: usize = 1012;
+    const OFFSET_STEP_PX: i32 = 40;
 
     enum WorkerCmd {
         Refresh,
@@ -387,6 +392,36 @@ mod win {
         AppendMenuW(menu, MF_STRING, ID_OPEN_POPUP, to_wide("Abrir previsão").as_ptr());
         AppendMenuW(menu, MF_STRING, ID_REFRESH, to_wide("Atualizar agora").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+
+        let pos_menu = CreatePopupMenu();
+        if !pos_menu.is_null() {
+            AppendMenuW(
+                pos_menu,
+                MF_STRING,
+                ID_SHIFT_LEFT,
+                to_wide("Mover para esquerda (−40 px)").as_ptr(),
+            );
+            AppendMenuW(
+                pos_menu,
+                MF_STRING,
+                ID_SHIFT_RIGHT,
+                to_wide("Mover para direita (+40 px)").as_ptr(),
+            );
+            AppendMenuW(pos_menu, MF_SEPARATOR, 0, null());
+            AppendMenuW(
+                pos_menu,
+                MF_STRING,
+                ID_SHIFT_RESET,
+                to_wide("Resetar posição (auto)").as_ptr(),
+            );
+            AppendMenuW(
+                menu,
+                MF_POPUP,
+                pos_menu as usize,
+                to_wide("Posição na barra").as_ptr(),
+            );
+        }
+
         AppendMenuW(
             menu,
             MF_STRING,
@@ -432,6 +467,15 @@ mod win {
                     }
                 });
             }
+            ID_SHIFT_LEFT => {
+                adjust_offset_x(OFFSET_STEP_PX);
+            }
+            ID_SHIFT_RIGHT => {
+                adjust_offset_x(-OFFSET_STEP_PX);
+            }
+            ID_SHIFT_RESET => {
+                set_offset_x(0);
+            }
             ID_OPEN_CONFIG => {
                 let path = default_config_path();
                 let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
@@ -444,6 +488,74 @@ mod win {
             }
             _ => {}
         }
+    }
+
+    unsafe fn adjust_offset_x(delta: i32) {
+        let maybe_cfg = STATE.with(|cell| {
+            let mut b = cell.borrow_mut();
+            let s = b.as_mut()?;
+            s.config.offset_x = (s.config.offset_x + delta).clamp(0, 1200);
+            Some(s.config.clone())
+        });
+        if let Some(cfg) = maybe_cfg {
+            let _ = cfg.save(&default_config_path());
+            update_position_and_paint(true);
+        }
+    }
+
+    unsafe fn set_offset_x(value: i32) {
+        let maybe_cfg = STATE.with(|cell| {
+            let mut b = cell.borrow_mut();
+            let s = b.as_mut()?;
+            s.config.offset_x = value.clamp(0, 1200);
+            Some(s.config.clone())
+        });
+        if let Some(cfg) = maybe_cfg {
+            let _ = cfg.save(&default_config_path());
+            update_position_and_paint(true);
+        }
+    }
+
+    struct OverlapSearch {
+        self_hwnd: HWND,
+        tb_rect: RECT,
+        notify_left: i32,
+        gap: i32,
+        width: i32,
+        candidate_x: i32,
+    }
+
+    /// Evita ficar em cima de outros widgets de terceiros (ex.: monitores de bateria/rede)
+    /// ancorados na mesma faixa vertical à esquerda da bandeja no Windows 10/11.
+    unsafe extern "system" fn enum_overlap_proc(hwnd: HWND, lparam: LPARAM) -> BOOL {
+        let ctx = &mut *(lparam as *mut OverlapSearch);
+        if hwnd == ctx.self_hwnd || IsWindowVisible(hwnd) == 0 {
+            return 1;
+        }
+        let mut r: RECT = zeroed();
+        if GetWindowRect(hwnd, &mut r) == 0 {
+            return 1;
+        }
+        let win_w = r.right - r.left;
+        let win_h = r.bottom - r.top;
+        let tb_h = ctx.tb_rect.bottom - ctx.tb_rect.top;
+        let tb_w = ctx.tb_rect.right - ctx.tb_rect.left;
+
+        // Ignora a própria barra de tarefas, bridges XAML full-width e janelas normais.
+        if win_w <= 0 || win_h <= 0 || win_w > tb_w / 2 || win_h > tb_h + 12 {
+            return 1;
+        }
+        let overlaps_y = r.top < ctx.tb_rect.bottom && r.bottom > ctx.tb_rect.top;
+        if !overlaps_y || r.left >= ctx.notify_left {
+            return 1;
+        }
+
+        let cand_right = ctx.candidate_x + ctx.width;
+        let overlaps_x = r.left < cand_right && r.right > ctx.candidate_x;
+        if overlaps_x {
+            ctx.candidate_x = (r.left - ctx.width - ctx.gap).max(ctx.tb_rect.left + 8);
+        }
+        1
     }
 
     unsafe fn update_position_and_paint(force_paint: bool) {
@@ -514,9 +626,27 @@ mod win {
 
         let text_w = RgbaImage::measure_text_px(&label, font_px).ceil() as i32;
         let width = pad_x + icon_size + gap + text_w + pad_x;
+        let widget_gap = (2.0 * dpi_scale).round() as i32;
+        let user_offset = STATE.with(|cell| {
+            cell.borrow()
+                .as_ref()
+                .map(|s| (s.config.offset_x as f32 * dpi_scale).round() as i32)
+                .unwrap_or(0)
+        });
 
-        // Encosta imediatamente à esquerda da área de notificação (seta `^`).
-        let x = notify_rect.left - width - (2.0 * dpi_scale).round() as i32;
+        // Encosta à esquerda da área de notificação (seta `^`), aplica offset_x configurado
+        // e desvia automaticamente de outros pequenos widgets sobrepostos (Windows 10/11).
+        let base_x = notify_rect.left - width - widget_gap - user_offset;
+        let mut search = OverlapSearch {
+            self_hwnd: hwnd,
+            tb_rect,
+            notify_left: notify_rect.left,
+            gap: widget_gap,
+            width,
+            candidate_x: base_x.max(tb_rect.left + 8),
+        };
+        EnumWindows(Some(enum_overlap_proc), &mut search as *mut OverlapSearch as LPARAM);
+        let x = search.candidate_x;
         let y = tb_rect.top;
 
         let rect_changed = STATE.with(|cell| {
