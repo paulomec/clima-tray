@@ -1,0 +1,16 @@
+# Rust / Build
+target/
+*.exe
+*.pdb
+**/*.rs.bk
+
+# Runtime / Local
+cache.json
+config.local.toml
+.env
+*.log
+*.tmp
+
+# SO
+Thumbs.db
+.DS_Store
