@@ -51,8 +51,9 @@ mod win {
 
     use crate::core::config::{default_config_path, Config};
     use crate::core::renderer::{Color, ResolvedTheme, RgbaImage};
+    use crate::core::updater::{self, ReleaseInfo};
     use crate::core::weather::format_tooltip;
-    use crate::core::{load_weather, LoadOptions, LoadedWeather};
+    use crate::core::{build_http_agent, load_weather, LoadOptions, LoadedWeather};
     use crate::platform::autostart;
     use crate::platform::theme::resolve_theme;
     use crate::popup::settings_win32 as settings;
@@ -62,11 +63,14 @@ mod win {
     const REPOSITION_INTERVAL_MS: u32 = 500;
     const WM_APP_WEATHER_UPDATED: u32 = WM_APP + 1;
     const WM_APP_CONFIG_UPDATED: u32 = WM_APP + 2;
+    const WM_APP_UPDATE_READY: u32 = WM_APP + 3;
     const ID_OPEN_POPUP: usize = 1000;
     const ID_REFRESH: usize = 1001;
     const ID_SETTINGS: usize = 1002;
     const ID_AUTOSTART: usize = 1003;
     const ID_ABOUT: usize = 1005;
+    const ID_INSTALL_UPDATE: usize = 1006;
+    const ID_CHECK_UPDATE: usize = 1007;
     const ID_QUIT: usize = 1004;
     const ID_SHIFT_LEFT: usize = 1010;
     const ID_SHIFT_RIGHT: usize = 1011;
@@ -92,6 +96,8 @@ mod win {
         dpi_scale: f32,
         worker_tx: Sender<WorkerCmd>,
         weather_rx: Receiver<LoadedWeather>,
+        update_rx: Receiver<ReleaseInfo>,
+        available_update: Option<ReleaseInfo>,
     }
 
     thread_local! {
@@ -173,11 +179,27 @@ mod win {
 
             let (worker_tx, worker_rx) = mpsc::channel::<WorkerCmd>();
             let (weather_tx, weather_rx) = mpsc::channel::<LoadedWeather>();
+            let (update_tx, update_rx) = mpsc::channel::<ReleaseInfo>();
 
             let mut worker_config = config.clone();
             let worker_cache = cache_path.clone();
             let mut poll_interval = Duration::from_secs(config.effective_interval_secs());
             let hwnd_val = hwnd as isize;
+            let auto_update_start = config.auto_update;
+            let update_tx_bg = update_tx.clone();
+
+            if auto_update_start {
+                thread::spawn(move || {
+                    let agent = build_http_agent();
+                    if let Ok(Some(rel)) =
+                        updater::check_latest_release(&agent, env!("CARGO_PKG_VERSION"))
+                    {
+                        if update_tx_bg.send(rel).is_ok() {
+                            PostMessageW(hwnd_val as HWND, WM_APP_UPDATE_READY, 0, 0);
+                        }
+                    }
+                });
+            }
 
             let worker_handle = thread::spawn(move || loop {
                 let should_fetch = match worker_rx.recv_timeout(poll_interval) {
@@ -218,6 +240,8 @@ mod win {
                     dpi_scale: 1.0,
                     worker_tx,
                     weather_rx,
+                    update_rx,
+                    available_update: None,
                 });
             });
 
@@ -282,6 +306,16 @@ mod win {
                     });
                     update_position_and_paint(true);
                 }
+                0
+            }
+            WM_APP_UPDATE_READY => {
+                STATE.with(|cell| {
+                    if let Some(s) = cell.borrow_mut().as_mut() {
+                        while let Ok(rel) = s.update_rx.try_recv() {
+                            s.available_update = Some(rel);
+                        }
+                    }
+                });
                 0
             }
             WM_APP_WEATHER_UPDATED => {
@@ -392,10 +426,10 @@ mod win {
             return;
         }
 
-        let (status_text, tooltip_text) = STATE.with(|cell| {
+        let (status_text, tooltip_text, available_update) = STATE.with(|cell| {
             let b = cell.borrow();
             let Some(s) = b.as_ref() else {
-                return (String::new(), String::new());
+                return (String::new(), String::new(), None);
             };
             let temp = s.loaded.snapshot.current.temperature_2m.round() as i32;
             let unit = s.loaded.snapshot.units.symbol();
@@ -407,6 +441,7 @@ mod win {
             (
                 format!("{}{offline} • {temp}{unit}", s.loaded.location.display_name()),
                 s.last_tooltip.clone(),
+                s.available_update.clone(),
             )
         });
 
@@ -415,6 +450,15 @@ mod win {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&tooltip_text).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        if let Some(rel) = &available_update {
+            AppendMenuW(
+                menu,
+                MF_STRING,
+                ID_INSTALL_UPDATE,
+                to_wide(&format!("★ Atualizar para v{} agora", rel.version)).as_ptr(),
+            );
+            AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        }
         AppendMenuW(menu, MF_STRING, ID_OPEN_POPUP, to_wide("Abrir previsão").as_ptr());
         AppendMenuW(menu, MF_STRING, ID_REFRESH, to_wide("Atualizar agora").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
@@ -464,6 +508,12 @@ mod win {
             MF_STRING | auto_flag,
             ID_AUTOSTART,
             to_wide("Iniciar com o Windows").as_ptr(),
+        );
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            ID_CHECK_UPDATE,
+            to_wide("Verificar atualizações...").as_ptr(),
         );
         AppendMenuW(
             menu,
@@ -527,6 +577,79 @@ mod win {
             }
             ID_AUTOSTART => {
                 let _ = autostart::toggle();
+            }
+            ID_INSTALL_UPDATE => {
+                if let Some(rel) = available_update {
+                    let agent = build_http_agent();
+                    match updater::download_and_launch_update(&agent, &rel) {
+                        Ok(()) => PostQuitMessage(0),
+                        Err(err) => {
+                            MessageBoxW(
+                                hwnd,
+                                to_wide(&err).as_ptr(),
+                                to_wide("Erro ao atualizar").as_ptr(),
+                                MB_ICONINFORMATION,
+                            );
+                        }
+                    }
+                }
+            }
+            ID_CHECK_UPDATE => {
+                let agent = build_http_agent();
+                match updater::check_latest_release(&agent, env!("CARGO_PKG_VERSION")) {
+                    Ok(Some(rel)) => {
+                        let msg = format!(
+                            "Nova versão disponível: v{} (atual: v{}).\n\nDeseja baixar e atualizar agora? O Clima Tray será reiniciado automaticamente.",
+                            rel.version,
+                            env!("CARGO_PKG_VERSION")
+                        );
+                        if MessageBoxW(
+                            hwnd,
+                            to_wide(&msg).as_ptr(),
+                            to_wide("Atualização disponível").as_ptr(),
+                            MB_YESNO | MB_ICONINFORMATION,
+                        ) == IDYES
+                        {
+                            match updater::download_and_launch_update(&agent, &rel) {
+                                Ok(()) => PostQuitMessage(0),
+                                Err(err) => {
+                                    MessageBoxW(
+                                        hwnd,
+                                        to_wide(&err).as_ptr(),
+                                        to_wide("Erro ao atualizar").as_ptr(),
+                                        MB_ICONINFORMATION,
+                                    );
+                                }
+                            }
+                        } else {
+                            STATE.with(|cell| {
+                                if let Some(s) = cell.borrow_mut().as_mut() {
+                                    s.available_update = Some(rel);
+                                }
+                            });
+                        }
+                    }
+                    Ok(None) => {
+                        let msg = format!(
+                            "Você já está na versão mais recente (v{}).",
+                            env!("CARGO_PKG_VERSION")
+                        );
+                        MessageBoxW(
+                            hwnd,
+                            to_wide(&msg).as_ptr(),
+                            to_wide("Clima Tray").as_ptr(),
+                            MB_ICONINFORMATION,
+                        );
+                    }
+                    Err(err) => {
+                        MessageBoxW(
+                            hwnd,
+                            to_wide(&err).as_ptr(),
+                            to_wide("Erro ao verificar atualizações").as_ptr(),
+                            MB_ICONINFORMATION,
+                        );
+                    }
+                }
             }
             ID_ABOUT => {
                 show_about(hwnd);

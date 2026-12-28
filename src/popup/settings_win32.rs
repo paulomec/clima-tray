@@ -42,6 +42,7 @@ mod inner {
     const ID_COMBO_THEME: usize = 208;
     const ID_EDIT_OFFSET: usize = 209;
     const ID_CHECK_AUTOSTART: usize = 210;
+    const ID_CHECK_AUTOUPDATE: usize = 213;
     const ID_BTN_SAVE: usize = 211;
     const ID_BTN_CANCEL: usize = 212;
 
@@ -61,6 +62,7 @@ mod inner {
         combo_theme: HWND,
         edit_offset: HWND,
         check_autostart: HWND,
+        check_autoupdate: HWND,
         base_config: Config,
     }
 
@@ -106,7 +108,7 @@ mod inner {
             });
 
             let win_w = 400;
-            let win_h = 456;
+            let win_h = 482;
             let margin = 8;
             let mut x = anchor_rect.right - win_w;
             if x + win_w + margin > screen_right {
@@ -206,7 +208,7 @@ mod inner {
             let _ = ctrl(hinstance, hwnd, font, "STATIC", "Ajuste horizontal (px):", WS_CHILD | WS_VISIBLE, 30, 290, 155, 20, 0);
             let edit_offset = ctrl(hinstance, hwnd, font, "EDIT", "", WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | ES_AUTOHSCROLL as u32, 198, 287, 152, 23, ID_EDIT_OFFSET);
 
-            // Autostart
+            // Autostart e atualização automática
             let check_autostart = ctrl(
                 hinstance,
                 hwnd,
@@ -220,14 +222,27 @@ mod inner {
                 22,
                 ID_CHECK_AUTOSTART,
             );
+            let check_autoupdate = ctrl(
+                hinstance,
+                hwnd,
+                font,
+                "BUTTON",
+                "Verificar atualizações automaticamente",
+                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_AUTOCHECKBOX as u32,
+                24,
+                353,
+                320,
+                22,
+                ID_CHECK_AUTOUPDATE,
+            );
 
             // Botões Salvar / Cancelar
-            let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Salvar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 190, 360, 84, 28, ID_BTN_SAVE);
-            let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Cancelar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32, 284, 360, 84, 28, ID_BTN_CANCEL);
+            let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Salvar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 190, 386, 84, 28, ID_BTN_SAVE);
+            let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Cancelar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32, 284, 386, 84, 28, ID_BTN_CANCEL);
 
             // Rodapé discreto com versão e link do repositório
             let version_label = format!("v{} • github.com/paulomec/clima-tray", env!("CARGO_PKG_VERSION"));
-            let _ = ctrl(hinstance, hwnd, font, "STATIC", &version_label, WS_CHILD | WS_VISIBLE, 24, 396, 340, 18, 0);
+            let _ = ctrl(hinstance, hwnd, font, "STATIC", &version_label, WS_CHILD | WS_VISIBLE, 24, 422, 340, 18, 0);
 
             // Preenche valores atuais
             let is_manual = config.mode == LocationMode::Manual;
@@ -267,6 +282,7 @@ mod inner {
 
             SetWindowTextW(edit_offset, to_wide(&config.offset_x.to_string()).as_ptr());
             SendMessageW(check_autostart, BM_SETCHECK, if autostart::is_enabled() { 1 } else { 0 }, 0);
+            SendMessageW(check_autoupdate, BM_SETCHECK, if config.auto_update { 1 } else { 0 }, 0);
 
             ACTIVE.with(|c| {
                 *c.borrow_mut() = Some(SettingsControls {
@@ -283,6 +299,7 @@ mod inner {
                     combo_theme,
                     edit_offset,
                     check_autostart,
+                    check_autoupdate,
                     base_config: config.clone(),
                 });
             });
@@ -390,6 +407,7 @@ mod inner {
 
             let offset_str = get_window_text(s.edit_offset);
             cfg.offset_x = offset_str.trim().parse::<i32>().unwrap_or(0).clamp(0, 1200);
+            cfg.auto_update = SendMessageW(s.check_autoupdate, BM_GETCHECK, 0, 0) == 1;
 
             let want_autostart = SendMessageW(s.check_autostart, BM_GETCHECK, 0, 0) == 1;
             Some(Ok((cfg, want_autostart, s.parent_hwnd, s.notify_msg)))

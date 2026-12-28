@@ -34,6 +34,9 @@ icon_layout = "side_by_side"
 # Ajuste horizontal em pixels na barra de tarefas (positivo = mais à esquerda)
 # Útil no Windows 11 ou quando há outros widgets próximos à bandeja
 offset_x = 0
+
+# Verificar atualizações automaticamente via GitHub Releases
+auto_update = true
 "#;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -77,6 +80,10 @@ pub enum ThemeMode {
     Light,
 }
 
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -89,6 +96,8 @@ pub struct Config {
     pub theme: ThemeMode,
     pub icon_layout: IconLayout,
     pub offset_x: i32,
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
 }
 
 impl Default for Config {
@@ -103,6 +112,7 @@ impl Default for Config {
             theme: ThemeMode::Auto,
             icon_layout: IconLayout::SideBySide,
             offset_x: 0,
+            auto_update: true,
         }
     }
 }

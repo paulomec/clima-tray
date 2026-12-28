@@ -2,6 +2,7 @@ pub mod cache;
 pub mod config;
 pub mod location;
 pub mod renderer;
+pub mod updater;
 pub mod weather;
 
 use std::path::Path;
