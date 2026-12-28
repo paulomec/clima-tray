@@ -1,5 +1,6 @@
 mod core;
 mod platform;
+mod popup;
 
 use std::env;
 use std::path::PathBuf;

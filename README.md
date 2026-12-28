@@ -13,11 +13,11 @@
   <img src="https://img.shields.io/badge/Rust-2021-DEA584?style=for-the-badge&logo=rust&logoColor=white" alt="Rust 2021" />
   <img src="https://img.shields.io/badge/Windows_10-22H2-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 22H2" />
   <img src="https://img.shields.io/badge/Linux-Bazzite_KDE_(planejado)-1D99F3?style=for-the-badge&logo=linux&logoColor=white" alt="Linux Bazzite KDE planejado" />
-  <img src="https://img.shields.io/badge/RAM_Idle-7.83_MB-3FB950?style=for-the-badge" alt="RAM Idle 7.83 MB" />
-  <img src="https://img.shields.io/badge/Bin%C3%A1rio-1.93_MB-1F6FEB?style=for-the-badge" alt="Binário 1.93 MB" />
+  <img src="https://img.shields.io/badge/RAM_Idle-11.65_MB-3FB950?style=for-the-badge" alt="RAM Idle 11.65 MB" />
+  <img src="https://img.shields.io/badge/Bin%C3%A1rio-1.96_MB-1F6FEB?style=for-the-badge" alt="Binário 1.96 MB" />
   <img src="https://img.shields.io/badge/WebView2-Zero-6E7681?style=for-the-badge" alt="Zero WebView2" />
   <img src="https://img.shields.io/badge/Dados-Open--Meteo_(CC_BY_4.0)-A371F7?style=for-the-badge" alt="Open-Meteo CC BY 4.0" />
-  <img src="https://img.shields.io/badge/Status-Etapa_2_Conclu%C3%ADda-2EA043?style=for-the-badge" alt="Etapa 2 Concluída" />
+  <img src="https://img.shields.io/badge/Status-Etapa_3_Conclu%C3%ADda-2EA043?style=for-the-badge" alt="Etapa 3 Concluída" />
 </p>
 
 <p align="center">
@@ -44,6 +44,14 @@ Substituir o recurso nativo *"Notícias e interesses"* do Windows 10 (que consom
 | 📍 **Localização sem API key** | Autodetecção por IP via `ipwho.is` (cacheada por **24 h**) com override manual opcional em `config.toml`. |
 | 💾 **Cache local resiliente** | `cache.json` gravado de forma atômica (`.tmp` + rename) para abrir rápido e funcionar em modo offline. |
 | 🚀 **Instalação e remoção limpas** | Sem `Program Files`, sem serviços do Windows e autostart apenas via `HKCU\...\Run`. |
+
+---
+
+## 📸 Preview Real (Windows 10)
+
+<p align="center">
+  <img src="assets/screenshot-popup.png" alt="Clima Tray rodando na barra de tarefas do Windows 10 com popup sob demanda aberto" width="520" />
+</p>
 
 ---
 
@@ -93,6 +101,7 @@ flowchart LR
 clima-tray/
 ├── assets/
 │   ├── banner.jpg          # Banner do repositório
+│   ├── screenshot-popup.png # Screenshot real no Windows 10 (widget + popup)
 │   ├── ram-comparison.svg  # Gráfico de consumo de RAM em idle
 │   ├── api-budget.svg      # Gráfico de uso das APIs gratuitas
 │   ├── Inter-Medium.ttf    # Fonte geométrica embutida (67 KB, SIL OFL)
@@ -115,7 +124,9 @@ clima-tray/
 │   │   ├── taskbar_widget.rs # Widget Win32 GDI layered encostado à esquerda da bandeja
 │   │   ├── theme.rs        # Leitura de SystemUsesLightTheme no Registro do Windows
 │   │   └── tray.rs         # Backend tray-icon (fallback --tray-only / futuro Linux ksni)
-│   └── popup/              # (Etapa 3) popup compacto on-demand
+│   └── popup/
+│       ├── mod.rs
+│       └── win32.rs        # Popup compacto on-demand (criado ao clicar, destruído ao perder foco/Esc)
 ├── AGENTS.md
 └── Cargo.toml              # Release: opt-level="z", lto=true, strip=true
 ```
@@ -140,13 +151,14 @@ clima-tray/
 ### Pré-requisitos
 Consulte [docs/SETUP.md](docs/SETUP.md) para detalhes de instalação no Windows 10 (`Visual Studio 2022 Build Tools` com C++ e `Rustup` `stable-msvc`).
 
-### Medições Reais (Build Release — Etapa 2)
+### Medições Reais (Build Release — Etapa 3)
 
 | Métrica | Valor Medido | Meta da SPEC |
 | :--- | :---: | :---: |
-| **Binário (`clima-tray.exe`)** | **`1,93 MB`** | ~3–8 MB |
-| **RAM em idle (Working Set)** | **`7,83 MB`** | < 20 MB |
-| **RAM privada (Private Bytes)** | **`1,58 MB`** | — |
+| **Binário (`clima-tray.exe`)** | **`1,96 MB`** | ~3–8 MB |
+| **RAM em idle (Working Set)** | **`11,65 MB`** | < 20 MB |
+| **RAM privada (Private Bytes)** | **`2,51 MB`** | — |
+| **Processos filhos (`msedgewebview2`)** | **`0`** | `0` |
 | **CPU em idle** | **`~0%`** | ~0% |
 
 ### Comandos
@@ -237,23 +249,23 @@ theme = "auto"
 flowchart LR
     E0["✅ Setup\nRust + APIs"] --> E1["✅ Etapa 1\nCore CLI + Cache"]
     E1 --> E2["✅ Etapa 2\nWidget + Ícones + Fonte"]
-    E2 --> E3["⏳ Etapa 3\nPolling + Popup"]
-    E3 --> E4["📋 Etapa 4\nAutostart + Release"]
+    E2 --> E3["✅ Etapa 3\nPolling + Popup"]
+    E3 --> E4["⏳ Etapa 4\nAutostart + Release"]
     E4 --> E5["🐧 Etapa 5\nLinux / Bazzite KDE"]
 
     classDef done fill:#238636,stroke:#3fb950,color:#ffffff,stroke-width:2px;
     classDef next fill:#d29922,stroke:#e3b341,color:#ffffff,stroke-width:2px;
     classDef todo fill:#21262d,stroke:#6e7681,color:#c9d1d9,stroke-width:1.5px;
 
-    class E0,E1,E2 done;
-    class E3 next;
-    class E4,E5 todo;
+    class E0,E1,E2,E3 done;
+    class E4 next;
+    class E5 todo;
 ```
 
 - [x] **Setup & Sanity Check:** MSVC Build Tools + Rustup (`1.101.0`) e APIs `ipwho.is` / Open-Meteo validadas ([docs/SETUP.md](docs/SETUP.md)).
 - [x] **Etapa 1 — Core CLI:** `config.rs`, `location.rs`, `weather.rs`, `cache.rs`, validação online/cache/offline.
-- [x] **Etapa 2 — Widget na Barra de Tarefas + Ícones + Fonte:** widget Win32 GDI encostado à esquerda da bandeja (`HWND_TOPMOST`), ícones **Fluent UI Emoji 3D**, fonte **`Inter Medium` (`ab_glyph`)**, tema claro/escuro, `TaskbarCreated` e RAM medida em **`7,83 MB`** (binário **`1,93 MB`**).
-- [ ] **Etapa 3 — Polling & Popup On-Demand:** worker thread de 20 min, menu de contexto e popup compacto com crédito CC BY 4.0.
+- [x] **Etapa 2 — Widget na Barra de Tarefas + Ícones + Fonte:** widget Win32 GDI encostado à esquerda da bandeja (`HWND_TOPMOST`), ícones **Fluent UI Emoji 3D**, fonte **`Inter Medium` (`ab_glyph`)**, tema claro/escuro e `TaskbarCreated`.
+- [x] **Etapa 3 — Polling & Popup On-Demand:** worker thread de 20 min, popup arredondado criado ao clicar e destruído ao perder foco/`Esc`, próximas 6 h, 5 dias, crédito CC BY 4.0 e **`11,65 MB` RAM / `0` processos filhos**.
 - [ ] **Etapa 4 — Autostart & Release:** toggle `HKCU\...\Run`, abrir `config.toml`, build release e desinstalação limpa.
 - [ ] **Etapa 5 — Linux / Bazzite KDE (futura):** compilação condicional com `tray-icon` feature `ksni` (sem GTK).
 

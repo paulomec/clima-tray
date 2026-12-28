@@ -269,6 +269,58 @@ impl RgbaImage {
         }
     }
 
+    /// Retângulo com cantos arredondados anti-aliased via SDF.
+    pub fn fill_rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
+        let r = radius.min(w * 0.5).min(h * 0.5);
+        let min_x = (x - 1.0).floor() as i32;
+        let max_x = (x + w + 1.0).ceil() as i32;
+        let min_y = (y - 1.0).floor() as i32;
+        let max_y = (y + h + 1.0).ceil() as i32;
+
+        let cx = x + w * 0.5;
+        let cy = y + h * 0.5;
+        let hw = w * 0.5 - r;
+        let hh = h * 0.5 - r;
+
+        for py in min_y..=max_y {
+            for px in min_x..=max_x {
+                let dx = (px as f32 + 0.5 - cx).abs() - hw;
+                let dy = (py as f32 + 0.5 - cy).abs() - hh;
+                let dist = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0) - r;
+                let cov = (0.5 - dist).clamp(0.0, 1.0);
+                if cov > 0.0 {
+                    self.blend_pixel(px, py, color, cov);
+                }
+            }
+        }
+    }
+
+    /// Contorno fino de retângulo arredondado (1 px).
+    pub fn stroke_rounded_rect(&mut self, x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
+        let r = radius.min(w * 0.5).min(h * 0.5);
+        let min_x = (x - 1.0).floor() as i32;
+        let max_x = (x + w + 1.0).ceil() as i32;
+        let min_y = (y - 1.0).floor() as i32;
+        let max_y = (y + h + 1.0).ceil() as i32;
+
+        let cx = x + w * 0.5;
+        let cy = y + h * 0.5;
+        let hw = w * 0.5 - r;
+        let hh = h * 0.5 - r;
+
+        for py in min_y..=max_y {
+            for px in min_x..=max_x {
+                let dx = (px as f32 + 0.5 - cx).abs() - hw;
+                let dy = (py as f32 + 0.5 - cy).abs() - hh;
+                let dist = (dx.max(0.0).powi(2) + dy.max(0.0).powi(2)).sqrt() + dx.max(dy).min(0.0) - r;
+                let edge = (1.0 - dist.abs()).clamp(0.0, 1.0);
+                if edge > 0.0 {
+                    self.blend_pixel(px, py, color, edge);
+                }
+            }
+        }
+    }
+
     /// Desenha o ícone climático (Fluent UI 3D embutido, com fallback vetorial).
     pub fn draw_weather_icon(&mut self, wmo_code: u8, is_day: bool, cx: f32, cy: f32, scale: f32, theme: ResolvedTheme) {
         let glyph = glyph_for(wmo_code, is_day);

@@ -4,6 +4,9 @@ mod win {
     use std::mem::{size_of, zeroed};
     use std::path::PathBuf;
     use std::ptr::{null, null_mut};
+    use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+    use std::thread;
+    use std::time::Duration;
 
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
@@ -23,14 +26,14 @@ mod win {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
         DispatchMessageW, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW, GetWindowRect,
-        IsWindow, IsWindowVisible, LoadCursorW, PostQuitMessage, RegisterClassW,
+        IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
         RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
         TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
         HWND_TOPMOST, IDC_ARROW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
-        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_DESTROY,
-        WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-        WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY,
+        WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
+        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
     use crate::core::config::Config;
@@ -38,22 +41,32 @@ mod win {
     use crate::core::weather::format_tooltip;
     use crate::core::{load_weather, LoadOptions, LoadedWeather};
     use crate::platform::theme::resolve_theme;
+    use crate::popup::win32 as popup;
 
     const TIMER_REPOSITION: usize = 1;
     const REPOSITION_INTERVAL_MS: u32 = 500;
+    const WM_APP_WEATHER_UPDATED: u32 = WM_APP + 1;
+    const ID_OPEN_POPUP: usize = 1000;
     const ID_REFRESH: usize = 1001;
     const ID_QUIT: usize = 1002;
+
+    enum WorkerCmd {
+        Refresh,
+        Quit,
+    }
 
     struct WidgetState {
         hwnd: HWND,
         config: Config,
-        cache_path: PathBuf,
         loaded: LoadedWeather,
         theme: ResolvedTheme,
         hovering: bool,
         taskbar_created_msg: u32,
         last_rect: RECT,
         last_tooltip: String,
+        dpi_scale: f32,
+        worker_tx: Sender<WorkerCmd>,
+        weather_rx: Receiver<LoadedWeather>,
     }
 
     thread_local! {
@@ -119,17 +132,47 @@ mod win {
                 return Err("Falha ao criar janela do widget na barra de tarefas.".to_string());
             }
 
+            let (worker_tx, worker_rx) = mpsc::channel::<WorkerCmd>();
+            let (weather_tx, weather_rx) = mpsc::channel::<LoadedWeather>();
+
+            let worker_config = config.clone();
+            let worker_cache = cache_path.clone();
+            let poll_interval = Duration::from_secs(config.effective_interval_secs());
+            let hwnd_val = hwnd as isize;
+
+            let worker_handle = thread::spawn(move || loop {
+                match worker_rx.recv_timeout(poll_interval) {
+                    Ok(WorkerCmd::Quit) | Err(RecvTimeoutError::Disconnected) => break,
+                    Ok(WorkerCmd::Refresh) | Err(RecvTimeoutError::Timeout) => {
+                        if let Ok(fresh) = load_weather(
+                            &worker_config,
+                            &worker_cache,
+                            LoadOptions {
+                                force_refresh: true,
+                                simulate_offline: false,
+                            },
+                        ) {
+                            if weather_tx.send(fresh).is_ok() {
+                                PostMessageW(hwnd_val as HWND, WM_APP_WEATHER_UPDATED, 0, 0);
+                            }
+                        }
+                    }
+                }
+            });
+
             STATE.with(|cell| {
                 *cell.borrow_mut() = Some(WidgetState {
                     hwnd,
                     config,
-                    cache_path,
                     loaded: initial_loaded,
                     theme,
                     hovering: false,
                     taskbar_created_msg,
                     last_rect: zeroed(),
                     last_tooltip: initial_tooltip,
+                    dpi_scale: 1.0,
+                    worker_tx,
+                    weather_rx,
                 });
             });
 
@@ -141,6 +184,14 @@ mod win {
                 TranslateMessage(&msg);
                 DispatchMessageW(&msg);
             }
+
+            popup::close();
+            STATE.with(|cell| {
+                if let Some(s) = cell.borrow().as_ref() {
+                    let _ = s.worker_tx.send(WorkerCmd::Quit);
+                }
+            });
+            drop(worker_handle);
         }
 
         STATE.with(|cell| {
@@ -168,10 +219,34 @@ mod win {
         }
 
         match msg {
+            WM_APP_WEATHER_UPDATED => {
+                let mut updated = false;
+                STATE.with(|cell| {
+                    if let Some(s) = cell.borrow_mut().as_mut() {
+                        while let Ok(fresh) = s.weather_rx.try_recv() {
+                            s.last_tooltip = format_tooltip(
+                                &fresh.location.display_name(),
+                                &fresh.snapshot,
+                                fresh.offline_fallback,
+                            );
+                            s.loaded = fresh;
+                            updated = true;
+                        }
+                    }
+                });
+                if updated {
+                    update_position_and_paint(true);
+                }
+                0
+            }
             WM_TIMER => {
                 if wparam == TIMER_REPOSITION {
                     update_position_and_paint(false);
                 }
+                0
+            }
+            WM_LBUTTONUP => {
+                toggle_popup();
                 0
             }
             WM_MOUSEMOVE => {
@@ -223,6 +298,29 @@ mod win {
         }
     }
 
+    unsafe fn toggle_popup() {
+        if popup::is_open() {
+            popup::close();
+            return;
+        }
+        let maybe_data = STATE.with(|cell| {
+            let b = cell.borrow();
+            let s = b.as_ref()?;
+            Some((s.loaded.clone(), s.theme, s.last_rect, s.dpi_scale))
+        });
+        let Some((loaded, theme, anchor, dpi_scale)) = maybe_data else {
+            return;
+        };
+        let taskbar = FindWindowW(to_wide("Shell_TrayWnd").as_ptr(), null());
+        let mut tb_rect: RECT = zeroed();
+        let screen_right = if !taskbar.is_null() && GetWindowRect(taskbar, &mut tb_rect) != 0 {
+            tb_rect.right
+        } else {
+            anchor.right
+        };
+        popup::show(&loaded, theme, anchor, dpi_scale, screen_right);
+    }
+
     unsafe fn show_context_menu(hwnd: HWND) {
         let menu = CreatePopupMenu();
         if menu.is_null() {
@@ -252,6 +350,7 @@ mod win {
             AppendMenuW(menu, MF_STRING | MF_GRAYED, 0, to_wide(&tooltip_text).as_ptr());
         }
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(menu, MF_STRING, ID_OPEN_POPUP, to_wide("Abrir previsão").as_ptr());
         AppendMenuW(menu, MF_STRING, ID_REFRESH, to_wide("Atualizar agora").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, ID_QUIT, to_wide("Sair").as_ptr());
@@ -271,34 +370,15 @@ mod win {
         DestroyMenu(menu);
 
         match cmd {
+            ID_OPEN_POPUP => {
+                toggle_popup();
+            }
             ID_REFRESH => {
-                let maybe_cfg = STATE.with(|cell| {
-                    cell.borrow()
-                        .as_ref()
-                        .map(|s| (s.config.clone(), s.cache_path.clone()))
-                });
-                if let Some((cfg, path)) = maybe_cfg {
-                    if let Ok(fresh) = load_weather(
-                        &cfg,
-                        &path,
-                        LoadOptions {
-                            force_refresh: true,
-                            simulate_offline: false,
-                        },
-                    ) {
-                        STATE.with(|cell| {
-                            if let Some(s) = cell.borrow_mut().as_mut() {
-                                s.last_tooltip = format_tooltip(
-                                    &fresh.location.display_name(),
-                                    &fresh.snapshot,
-                                    fresh.offline_fallback,
-                                );
-                                s.loaded = fresh;
-                            }
-                        });
-                        update_position_and_paint(true);
+                STATE.with(|cell| {
+                    if let Some(s) = cell.borrow().as_ref() {
+                        let _ = s.worker_tx.send(WorkerCmd::Refresh);
                     }
-                }
+                });
             }
             ID_QUIT => {
                 PostQuitMessage(0);
@@ -336,6 +416,11 @@ mod win {
         let dpi = GetDpiForWindow(taskbar).max(96) as f32;
         let dpi_scale = dpi / 96.0;
         let height = (tb_rect.bottom - tb_rect.top).max(28);
+        STATE.with(|cell| {
+            if let Some(s) = cell.borrow_mut().as_mut() {
+                s.dpi_scale = dpi_scale;
+            }
+        });
 
         let (temp, wmo, is_day, unit_sym, theme, hovering, new_theme) = STATE.with(|cell| {
             let b = cell.borrow();
@@ -382,16 +467,18 @@ mod win {
         });
 
         if !force_paint && !rect_changed && !theme_changed {
-            // Reafirma TOPMOST sem repintar para não ficar atrás da barra de tarefas ao clicar nela.
-            SetWindowPos(
-                hwnd,
-                HWND_TOPMOST,
-                0,
-                0,
-                0,
-                0,
-                SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
-            );
+            if !popup::is_open() {
+                // Reafirma TOPMOST sem repintar para não ficar atrás da barra de tarefas ao clicar nela.
+                SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+                );
+            }
             return;
         }
 
