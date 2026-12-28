@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 190" width="820" height="190" role="img" aria-label="Uso diário estimado das APIs gratuitas">
+  <defs>
+    <linearGradient id="bgApi" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="barIp" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="100%" stop-color="#79c0ff"/>
+    </linearGradient>
+    <linearGradient id="barOm" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a371f7"/>
+      <stop offset="100%" stop-color="#d2a8ff"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="820" height="190" rx="14" fill="url(#bgApi)" stroke="#30363d" stroke-width="1.5"/>
+
+  <text x="32" y="38" fill="#f0f6fc" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="16" font-weight="700">Orçamento Diário de APIs Gratuitas (sem API Key)</text>
+  <text x="32" y="57" fill="#8b949e" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12">Polling inteligente com cache em disco mantém o uso abaixo de 1% da cota gratuita</text>
+
+  <!-- ipwho.is -->
+  <text x="32" y="96" fill="#c9d1d9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">ipwho.is (TTL 24h)</text>
+  <rect x="220" y="80" width="420" height="22" rx="6" fill="#21262d"/>
+  <rect x="220" y="80" width="8" height="22" rx="4" fill="url(#barIp)"/>
+  <text x="655" y="96" fill="#79c0ff" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">~1 / 1.000 req (0,10%)</text>
+
+  <!-- Open-Meteo -->
+  <text x="32" y="142" fill="#c9d1d9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">Open-Meteo (20 min)</text>
+  <rect x="220" y="126" width="420" height="22" rx="6" fill="#21262d"/>
+  <rect x="220" y="126" width="12" height="22" rx="4" fill="url(#barOm)"/>
+  <text x="655" y="142" fill="#d2a8ff" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">~72 / 10.000 req (0,72%)</text>
+
+  <text x="32" y="172" fill="#6e7681" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="11">Timeout curto (7 s) + fallback automático para cache.json em caso de queda de rede</text>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 820 270" width="820" height="270" role="img" aria-label="Comparativo de consumo de RAM em idle: Notícias e interesses vs clima-tray">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0d1117"/>
+      <stop offset="100%" stop-color="#161b22"/>
+    </linearGradient>
+    <linearGradient id="barWin" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#da3633"/>
+      <stop offset="100%" stop-color="#f85149"/>
+    </linearGradient>
+    <linearGradient id="barLimit" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#d29922"/>
+      <stop offset="100%" stop-color="#e3b341"/>
+    </linearGradient>
+    <linearGradient id="barClima" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#1f6feb"/>
+      <stop offset="100%" stop-color="#3fb950"/>
+    </linearGradient>
+  </defs>
+
+  <rect x="0" y="0" width="820" height="270" rx="14" fill="url(#bg)" stroke="#30363d" stroke-width="1.5"/>
+
+  <!-- Header -->
+  <text x="32" y="40" fill="#f0f6fc" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="18" font-weight="700">Consumo de RAM em Idle — Meta vs. Nativo</text>
+  <text x="32" y="61" fill="#8b949e" font-family="Segoe UI, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif" font-size="12.5">Redução projetada superior a 97% em relação ao widget nativo do Windows 10 (WebView2)</text>
+
+  <!-- Subtle gridlines (0..700 MB across x=220..740, scale = 520 / 700 = 0.7428 px/MB) -->
+  <g stroke="#21262d" stroke-width="1">
+    <line x1="220" y1="84" x2="220" y2="224"/>
+    <line x1="368.5" y1="84" x2="368.5" y2="224"/>
+    <line x1="517.1" y1="84" x2="517.1" y2="224"/>
+    <line x1="665.7" y1="84" x2="665.7" y2="224"/>
+    <line x1="740" y1="84" x2="740" y2="224"/>
+  </g>
+
+  <!-- Row 1: Notícias e interesses (~690 MB) -->
+  <text x="32" y="110" fill="#c9d1d9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">Windows 10 Nativo</text>
+  <text x="32" y="126" fill="#8b949e" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10.5">SearchApp + 7× WebView2</text>
+  <rect x="220" y="96" width="512" height="28" rx="6" fill="url(#barWin)"/>
+  <text x="722" y="115" text-anchor="end" fill="#ffffff" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">~690 MB</text>
+
+  <!-- Row 2: Limite da SPEC (20 MB) -->
+  <text x="32" y="160" fill="#c9d1d9" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="600">clima-tray (limite)</text>
+  <text x="32" y="176" fill="#8b949e" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10.5">Teto definido na SPEC</text>
+  <rect x="220" y="146" width="15" height="28" rx="4" fill="url(#barLimit)"/>
+  <text x="245" y="165" fill="#e3b341" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">&lt; 20 MB</text>
+
+  <!-- Row 3: Alvo (8–18 MB) -->
+  <text x="32" y="210" fill="#f0f6fc" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="13" font-weight="700">clima-tray (alvo)</text>
+  <text x="32" y="226" fill="#8b949e" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10.5">Rust + HTTP síncrono (sem Tokio)</text>
+  <rect x="220" y="196" width="13.4" height="28" rx="4" fill="url(#barClima)"/>
+  <text x="245" y="215" fill="#3fb950" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="12.5" font-weight="700">~8–18 MB  (0% CPU em idle)</text>
+
+  <!-- X-axis labels -->
+  <g fill="#6e7681" font-family="Segoe UI, -apple-system, Helvetica, Arial, sans-serif" font-size="10.5">
+    <text x="220" y="248" text-anchor="middle">0 MB</text>
+    <text x="368.5" y="248" text-anchor="middle">200 MB</text>
+    <text x="517.1" y="248" text-anchor="middle">400 MB</text>
+    <text x="665.7" y="248" text-anchor="middle">600 MB</text>
+    <text x="740" y="248" text-anchor="middle">700 MB</text>
+  </g>
+</svg>
