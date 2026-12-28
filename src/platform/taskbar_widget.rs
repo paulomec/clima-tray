@@ -499,9 +499,20 @@ mod win {
                 set_offset_x(0);
             }
             ID_SETTINGS => {
-                let maybe_cfg = STATE.with(|cell| cell.borrow().as_ref().map(|s| s.config.clone()));
-                if let Some(cfg) = maybe_cfg {
-                    settings::open(hwnd, &cfg, WM_APP_CONFIG_UPDATED);
+                let maybe_data = STATE.with(|cell| {
+                    let b = cell.borrow();
+                    let s = b.as_ref()?;
+                    Some((s.config.clone(), s.last_rect))
+                });
+                if let Some((cfg, anchor)) = maybe_data {
+                    let taskbar = FindWindowW(to_wide("Shell_TrayWnd").as_ptr(), null());
+                    let mut tb_rect: RECT = zeroed();
+                    let screen_right = if !taskbar.is_null() && GetWindowRect(taskbar, &mut tb_rect) != 0 {
+                        tb_rect.right
+                    } else {
+                        anchor.right
+                    };
+                    settings::open(hwnd, &cfg, WM_APP_CONFIG_UPDATED, anchor, screen_right);
                 }
             }
             ID_AUTOSTART => {

@@ -6,7 +6,7 @@ mod inner {
     use std::cell::RefCell;
     use std::ptr::{null, null_mut};
 
-    use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+    use windows_sys::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
     use windows_sys::Win32::Graphics::Gdi::{
         CreateFontW, DeleteObject, GetStockObject, DEFAULT_CHARSET, DEFAULT_QUALITY, FF_SWISS,
         FW_NORMAL, OUT_TT_PRECIS, WHITE_BRUSH,
@@ -49,7 +49,6 @@ mod inner {
         parent_hwnd: HWND,
         notify_msg: u32,
         font: *mut std::ffi::c_void,
-        radio_auto: HWND,
         radio_manual: HWND,
         edit_city: HWND,
         edit_lat: HWND,
@@ -67,8 +66,8 @@ mod inner {
         static ACTIVE: RefCell<Option<SettingsControls>> = const { RefCell::new(None) };
     }
 
-    /// Abre (ou traz para frente) a janela de Configurações.
-    pub fn open(parent_hwnd: HWND, config: &Config, notify_msg: u32) {
+    /// Abre (ou traz para frente) a janela de Configurações ancorada acima de `anchor_rect`.
+    pub fn open(parent_hwnd: HWND, config: &Config, notify_msg: u32, anchor_rect: RECT, screen_right: i32) {
         let existing = ACTIVE.with(|c| c.borrow().as_ref().map(|s| s.hwnd));
         if let Some(h) = existing {
             unsafe {
@@ -103,13 +102,23 @@ mod inner {
 
             let win_w = 400;
             let win_h = 435;
+            let margin = 8;
+            let mut x = anchor_rect.right - win_w;
+            if x + win_w + margin > screen_right {
+                x = screen_right - win_w - margin;
+            }
+            if x < margin {
+                x = margin;
+            }
+            let y = (anchor_rect.top - win_h - margin).max(margin);
+
             let hwnd = CreateWindowExW(
                 0,
                 class_name.as_ptr(),
                 to_wide("Configurações — Clima Tray").as_ptr(),
                 WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
-                160,
-                120,
+                x,
+                y,
                 win_w,
                 win_h,
                 null_mut(),
@@ -249,7 +258,6 @@ mod inner {
                     parent_hwnd,
                     notify_msg,
                     font,
-                    radio_auto,
                     radio_manual,
                     edit_city,
                     edit_lat,
