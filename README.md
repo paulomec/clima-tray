@@ -301,11 +301,25 @@ Para referência em futuros utilitários de barra de tarefas no Windows 10/11, a
 
 ---
 
+## 🚀 Próximas Melhorias
+
+Algumas ideias planejadas para versões futuras (lista completa em [docs/ROADMAP.md](docs/ROADMAP.md)):
+
+- 🔎 **Busca de cidade por nome** via Open-Meteo Geocoding API (sem precisar procurar latitude/longitude).
+- 🏙️ **Múltiplas cidades favoritas** com troca rápida no popup.
+- 🖱️ **Arrastar com `Ctrl + clique`** para posicionar o widget diretamente na barra de tarefas (especialmente útil no Windows 11).
+- 🔐 **Verificação SHA-256** no auto-updater antes de executar a atualização silenciosa.
+- ⚙️ **GitHub Actions (CI/CD)** para testar, gerar o instalador e publicar Releases automaticamente por tag.
+- 🐧 **Porte para Linux / Bazzite KDE** (Etapa 5) via `ksni` sobre D-Bus, sem GTK.
+
+---
+
 ## 📄 Documentação
 
 - [docs/SPEC.md](docs/SPEC.md) — Requisitos, restrições críticas e critérios de aceite.
 - [docs/SETUP.md](docs/SETUP.md) — Guia de ambiente e sanity check.
 - [docs/HANDOFF.md](docs/HANDOFF.md) — Decisões arquiteturais e ordem de execução.
+- [docs/ROADMAP.md](docs/ROADMAP.md) — Backlog completo de melhorias futuras.
 
 ---
 
