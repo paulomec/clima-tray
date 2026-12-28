@@ -5,6 +5,11 @@ edition = "2021"
 description = "Widget minimalista de previsão do tempo na bandeja do sistema (Windows 10 e futuro Linux/KDE)."
 
 [dependencies]
+directories = "5"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+ureq = "2.12"
 
 [profile.release]
 opt-level = "z"
