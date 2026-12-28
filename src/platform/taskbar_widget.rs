@@ -36,16 +36,17 @@ mod win {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu,
-        DispatchMessageW, EnumWindows, FindWindowExW, FindWindowW, GetCursorPos, GetMessageW,
-        GetWindowRect, IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage,
-        RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos,
-        ShowWindow, TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_GRAYED, MF_POPUP, MF_SEPARATOR, MF_STRING,
-        MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
-        SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD,
-        TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP,
-        WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-        WS_POPUP,
+        DispatchMessageW, EnumChildWindows, EnumWindows, FindWindowExW, FindWindowW,
+        GetClassNameW, GetCursorPos, GetMessageW, GetWindowRect, IsWindow, IsWindowVisible,
+        LoadCursorW, MessageBoxW, PostMessageW, PostQuitMessage, RegisterClassW,
+        RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
+        TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
+        HWND_TOPMOST, IDC_ARROW, MB_ICONINFORMATION, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP,
+        MF_SEPARATOR, MF_STRING, MF_UNCHECKED, MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+        SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY,
+        TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE,
+        WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+        WS_EX_TOPMOST, WS_POPUP,
     };
 
     use crate::core::config::{default_config_path, Config};
@@ -65,11 +66,14 @@ mod win {
     const ID_REFRESH: usize = 1001;
     const ID_SETTINGS: usize = 1002;
     const ID_AUTOSTART: usize = 1003;
+    const ID_ABOUT: usize = 1005;
     const ID_QUIT: usize = 1004;
     const ID_SHIFT_LEFT: usize = 1010;
     const ID_SHIFT_RIGHT: usize = 1011;
     const ID_SHIFT_RESET: usize = 1012;
     const OFFSET_STEP_PX: i32 = 40;
+    const REPO_URL: &str = "https://github.com/paulomec/clima-tray";
+    const IDYES: i32 = 6;
 
     enum WorkerCmd {
         Refresh(Config),
@@ -461,6 +465,12 @@ mod win {
             ID_AUTOSTART,
             to_wide("Iniciar com o Windows").as_ptr(),
         );
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            ID_ABOUT,
+            to_wide(&format!("Sobre (v{})...", env!("CARGO_PKG_VERSION"))).as_ptr(),
+        );
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, ID_QUIT, to_wide("Sair").as_ptr());
 
@@ -518,10 +528,39 @@ mod win {
             ID_AUTOSTART => {
                 let _ = autostart::toggle();
             }
+            ID_ABOUT => {
+                show_about(hwnd);
+            }
             ID_QUIT => {
                 PostQuitMessage(0);
             }
             _ => {}
+        }
+    }
+
+    unsafe fn show_about(hwnd: HWND) {
+        let body = format!(
+            "Clima Tray v{}\n\n\
+             Widget minimalista de previsão do tempo para Windows 10/11.\n\n\
+             Créditos:\n\
+             • Dados: Open-Meteo (CC BY 4.0)\n\
+             • Localização IP: ipwho.is\n\
+             • Ícones: Microsoft Fluent UI Emoji (MIT)\n\
+             • Fonte: Inter (SIL OFL)\n\n\
+             Repositório: {REPO_URL}\n\n\
+             Deseja abrir o repositório no GitHub?",
+            env!("CARGO_PKG_VERSION")
+        );
+        let res = MessageBoxW(
+            hwnd,
+            to_wide(&body).as_ptr(),
+            to_wide("Sobre — Clima Tray").as_ptr(),
+            MB_YESNO | MB_ICONINFORMATION,
+        );
+        if res == IDYES {
+            let _ = std::process::Command::new("cmd")
+                .args(["/C", "start", "", REPO_URL])
+                .spawn();
         }
     }
 
@@ -576,9 +615,31 @@ mod win {
         let tb_h = ctx.tb_rect.bottom - ctx.tb_rect.top;
         let tb_w = ctx.tb_rect.right - ctx.tb_rect.left;
 
-        // Ignora a própria barra de tarefas, bridges XAML full-width e janelas normais.
+        // Ignora a própria barra de tarefas, contêineres padrão do Windows, bridges XAML e janelas normais.
         if win_w <= 0 || win_h <= 0 || win_w > tb_w / 2 || win_h > tb_h + 12 {
             return 1;
+        }
+        let mut class_buf = [0u16; 64];
+        let class_len = GetClassNameW(hwnd, class_buf.as_mut_ptr(), class_buf.len() as i32);
+        if class_len > 0 {
+            let cls = String::from_utf16_lossy(&class_buf[..class_len as usize]);
+            if matches!(
+                cls.as_str(),
+                "Shell_TrayWnd"
+                    | "TrayNotifyWnd"
+                    | "ReBarWindow32"
+                    | "MSTaskSwWClass"
+                    | "MSTaskListWClass"
+                    | "TrayShowDesktopButtonWClass"
+                    | "TrayClockWClass"
+                    | "TrayInputIndicatorWClass"
+                    | "SysPager"
+                    | "ToolbarWindow32"
+                    | "Windows.UI.Composition.DesktopWindowContentBridge"
+                    | "Windows.UI.Input.InputSite.WindowClass"
+            ) {
+                return 1;
+            }
         }
         let overlaps_y = r.top < ctx.tb_rect.bottom && r.bottom > ctx.tb_rect.top;
         if !overlaps_y || r.left >= ctx.notify_left {
@@ -681,6 +742,7 @@ mod win {
             candidate_x: base_x.max(tb_rect.left + 8),
         };
         EnumWindows(Some(enum_overlap_proc), &mut search as *mut OverlapSearch as LPARAM);
+        EnumChildWindows(taskbar, Some(enum_overlap_proc), &mut search as *mut OverlapSearch as LPARAM);
         let x = search.candidate_x;
         let y = tb_rect.top;
 

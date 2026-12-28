@@ -106,7 +106,7 @@ mod inner {
             });
 
             let win_w = 400;
-            let win_h = 435;
+            let win_h = 456;
             let margin = 8;
             let mut x = anchor_rect.right - win_w;
             if x + win_w + margin > screen_right {
@@ -224,6 +224,10 @@ mod inner {
             // Botões Salvar / Cancelar
             let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Salvar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON as u32, 190, 360, 84, 28, ID_BTN_SAVE);
             let _ = ctrl(hinstance, hwnd, font, "BUTTON", "Cancelar", WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON as u32, 284, 360, 84, 28, ID_BTN_CANCEL);
+
+            // Rodapé discreto com versão e link do repositório
+            let version_label = format!("v{} • github.com/paulomec/clima-tray", env!("CARGO_PKG_VERSION"));
+            let _ = ctrl(hinstance, hwnd, font, "STATIC", &version_label, WS_CHILD | WS_VISIBLE, 24, 396, 340, 18, 0);
 
             // Preenche valores atuais
             let is_manual = config.mode == LocationMode::Manual;
