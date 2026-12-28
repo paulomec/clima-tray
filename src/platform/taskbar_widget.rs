@@ -8,13 +8,24 @@ mod win {
     use std::thread;
     use std::time::Duration;
 
-    use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, GetLastError, ERROR_ALREADY_EXISTS, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
+        WPARAM,
+    };
     use windows_sys::Win32::Graphics::Gdi::{
         CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, SelectObject, AC_SRC_ALPHA,
         AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, BLENDFUNCTION, DIB_RGB_COLORS, HBITMAP,
         HDC,
     };
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+
+    extern "system" {
+        fn CreateMutexW(
+            lp_mutex_attributes: *const std::ffi::c_void,
+            b_initial_owner: i32,
+            lp_name: *const u16,
+        ) -> windows_sys::Win32::Foundation::HANDLE;
+    }
     use windows_sys::Win32::UI::Controls::WM_MOUSELEAVE;
     use windows_sys::Win32::UI::HiDpi::{
         GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -80,6 +91,20 @@ mod win {
         unsafe {
             let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
+
+        // Impede múltiplas instâncias simultâneas e integra com AppMutex do instalador Inno Setup.
+        let mutex = unsafe {
+            let name = to_wide("Local\\ClimaTraySingleInstance");
+            let handle = CreateMutexW(null(), 0, name.as_ptr());
+            if handle.is_null() {
+                null_mut()
+            } else if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return Ok(());
+            } else {
+                handle
+            }
+        };
 
         let initial_loaded = load_weather(
             &config,
@@ -200,6 +225,12 @@ mod win {
         STATE.with(|cell| {
             *cell.borrow_mut() = None;
         });
+
+        if !mutex.is_null() {
+            unsafe {
+                CloseHandle(mutex);
+            }
+        }
 
         Ok(())
     }

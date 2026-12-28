@@ -100,12 +100,16 @@ flowchart LR
 ```text
 clima-tray/
 ├── assets/
+│   ├── app.ico             # Ícone multi-resolução (16–256 px) do app e instalador
 │   ├── banner.jpg          # Banner do repositório
 │   ├── screenshot-popup.png # Screenshot real no Windows 10 (widget + popup)
 │   ├── ram-comparison.svg  # Gráfico de consumo de RAM em idle
 │   ├── api-budget.svg      # Gráfico de uso das APIs gratuitas
 │   ├── Inter-Medium.ttf    # Fonte geométrica embutida (67 KB, SIL OFL)
 │   └── icons/              # 9 ícones Microsoft Fluent UI Emoji 3D (64×64 PNG, MIT)
+├── installer/
+│   ├── clima-tray.iss      # Script Inno Setup 6 (PT-BR, sem UAC, desinstalador nativo)
+│   └── build-installer.ps1 # Gera release + instalador em dist/
 ├── docs/
 │   ├── SPEC.md             # Especificação técnica completa
 │   ├── SETUP.md            # Pré-requisitos, toolchain e sanity check
@@ -162,7 +166,19 @@ Consulte [docs/SETUP.md](docs/SETUP.md) para detalhes de instalação no Windows
 | **Processos filhos (`msedgewebview2`)** | **`0`** | `0` |
 | **CPU em idle** | **`~0%`** | ~0% |
 
-### Comandos
+### Instalação (Windows 10 — sem privilégios de admin)
+
+Baixe **`clima-tray-setup-v0.1.0.exe`** na aba [**Releases**](https://github.com/paulomec/clima-tray/releases/latest) e execute:
+- Instala em `%LOCALAPPDATA%\Programs\clima-tray\` (sem prompt UAC).
+- Cria atalho opcional no Menu Iniciar e opção **Iniciar com o Windows** (`HKCU\...\Run\ClimaTray`).
+- **Desinstalação limpa:** vá em *Configurações → Aplicativos → Clima Tray → Desinstalar* (pergunta ao final se deseja remover também `%APPDATA%\clima-tray`).
+
+Para gerar o instalador localmente (requer Inno Setup 6):
+```powershell
+powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1
+```
+
+### Comandos (desenvolvimento)
 
 ```powershell
 # Rodar widget na barra de tarefas (padrão no Windows)
