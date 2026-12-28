@@ -1,5 +1,6 @@
 # HANDOFF: Weather Tray (`weather-tray`)
 
+> **Status atual:** MVP Windows 10/11 **concluído e publicado (`v0.1.10`)**. Este documento é mantido como registro histórico da partida inicial — consulte [README.md](../README.md) e [docs/ROADMAP.md](ROADMAP.md) para o estado atual e próximos passos.
 > Documento autocontido para iniciar a implementação em **Antigravity**, **OpenCode** ou execução manual.
 > Para criar o repositório inicial em `d:\PAULO\Projetos\`, acione `/bot-criador-de-projetos` apontando para este arquivo, o `SPEC.md` e o `SETUP.md`.
 

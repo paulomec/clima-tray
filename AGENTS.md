@@ -6,7 +6,10 @@ Widget minimalista de previsão do tempo na bandeja do sistema (Windows 10 Pro 2
 ## Convenções
 - **Idioma:** PT-BR para documentação, comentários e mensagens de commit.
 - **Arquitetura:** núcleo `src/core/` agnóstico de SO; camada fina de SO em `src/platform/`; popup criado apenas ao clicar e destruído ao perder foco/`Esc` em `src/popup/`.
-- **Restrições críticas:** manter HTTP síncrono (`ureq` + `rustls`), respeitar limite de 128 `WCHAR`s no tooltip Win32 (`szTip`), validar aspecto visual do ícone (`ícone + temp`) em 100%/125%/150%, exibir atribuição **Open-Meteo (CC BY 4.0)** no popup e usar apenas `HKCU\...\Run` para autostart.
+- **Restrições críticas:** manter HTTP síncrono (`ureq` + `rustls`), respeitar limite de 128 `WCHAR`s no tooltip Win32 (`szTip`), exibir atribuição **Open-Meteo (CC BY 4.0)** no popup e usar apenas `HKCU\...\Run` para autostart.
+- **Lições validadas no Windows (não regredir):**
+  - Para o widget na barra de tarefas, usar **`WS_CHILD` real em 2 passos** (`CreateWindowExW(WS_POPUP)` → `SetParent(hwnd, Shell_TrayWnd)` → `GWL_STYLE = WS_CHILD | WS_CLIPSIBLINGS` + `ScreenToClient`). **Nunca** usar `GWLP_HWNDPARENT` nem `HWND_TOPMOST` com timer.
+  - No auto-updater (`src/core/updater.rs`), consultar o redirect **`302`** de `/releases/latest` (evita erro `403` de rate limit da API REST `api.github.com`).
 - **Git:** branch principal `main`; commits objetivos no padrão Conventional Commits (`feat:`, `fix:`, `chore:`, `docs:`).
 
 ## Skills Locais (`.agents/skills/`)
@@ -20,4 +23,5 @@ Widget minimalista de previsão do tempo na bandeja do sistema (Windows 10 Pro 2
 ## Comandos Úteis
 - `rustc --version; cargo --version` — verificar toolchain Rust (instalação em `docs/SETUP.md`).
 - `cargo run -- --dump` — validar core CLI (Etapa 1).
-- `cargo build --release` — gerar binário otimizado (`opt-level = "z"`, `lto = true`, `strip = true`).
+- `cargo build --release` — gerar binário otimizado (`opt-level = "z"`, `lto = true`, `strip = true`, GUI sem console).
+- `powershell -ExecutionPolicy Bypass -File installer\build-installer.ps1` — gerar instalador Inno Setup em `dist/`.

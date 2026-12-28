@@ -4,10 +4,11 @@
 
 - **Sistema operacional:** Windows 10 Pro 22H2 (Build 19045, 64 bits).
 - **Gerenciador de pacotes:** `winget` *(já verificado disponível localmente: `v1.30.320`)*.
-- **Toolchain Rust + MSVC Build Tools:** *Atualmente `rustc` e `cargo` **não** estão instalados no PATH global deste PC (verificado em 2026-12-28).* Será necessário instalar:
-  - **Rust (`rustup`):** toolchain `stable-x86_64-pc-windows-msvc`.
-  - **Microsoft C++ Build Tools:** componente *Desktop development with C++* (MSVC + Windows 10/11 SDK) exigido pelo target MSVC no Windows.
-- **Git:** já disponível no ambiente.
+- **Toolchain Rust + MSVC Build Tools:** instalados e validados localmente:
+  - **Rust (`rustup`):** `rustc 1.101.0` / `cargo 1.101.0` (`stable-x86_64-pc-windows-msvc`).
+  - **Microsoft C++ Build Tools:** VS 2022 Build Tools (`VC\Tools\MSVC\14.41.34120`).
+- **Inno Setup 6:** instalado para empacotamento (`installer/build-installer.ps1` → `dist/clima-tray-setup-vX.Y.Z.exe`).
+- **Git & GitHub CLI (`gh`):** disponíveis e autenticados no ambiente.
 - *(Opcional — para futura compilação no Bazzite KDE / Linux):* Rust toolchain Linux (`cargo` + `pkg-config` + `dbus` — **não** exige GTK3 usando a feature `ksni`).
 
 ---
@@ -32,40 +33,51 @@ rustc --version
 cargo --version
 ```
 
-### 2.2. Estrutura de Pastas Sugerida (no repositório do projeto)
-
-Criada posteriormente via `/bot-criador-de-projetos` em `d:\PAULO\Projetos\weather-tray\`:
+### 2.2. Estrutura Atual do Repositório
 
 ```text
-weather-tray/
+clima-tray/
 ├── Cargo.toml
 ├── Cargo.lock
 ├── README.md
 ├── AGENTS.md
 ├── .gitignore
 ├── assets/
-│   └── font.ttf            # fonte compacta bold (ex.: Inter / JetBrains Mono subset)
+│   ├── app.ico             # Ícone multi-resolução (16–256 px)
+│   ├── banner.jpg
+│   ├── screenshot-popup.png
+│   ├── ram-comparison.svg
+│   ├── api-budget.svg
+│   ├── Inter-Medium.ttf    # Fonte geométrica embutida (67 KB, SIL OFL)
+│   └── icons/              # 9 ícones Microsoft Fluent UI Emoji 3D (64×64 PNG, MIT)
+├── installer/
+│   ├── clima-tray.iss      # Script Inno Setup 6 (PT-BR, sem UAC)
+│   └── build-installer.ps1 # Build release + instalador em dist/
 ├── docs/
 │   ├── SPEC.md
 │   ├── SETUP.md
-│   └── HANDOFF.md
+│   ├── HANDOFF.md
+│   └── ROADMAP.md
 └── src/
-    ├── main.rs             # entrypoint + loop de eventos tray
+    ├── main.rs             # entrypoint + CLI (--dump, --preview, --tray-only, --offline)
     ├── core/
     │   ├── mod.rs
-    │   ├── config.rs       # config.toml (auto_ip/manual, intervalo, unidades, tema)
+    │   ├── config.rs       # config.toml (auto_ip/manual, intervalo, unidades, tema, offset_x, auto_update)
     │   ├── location.rs     # ipwho.is + cache 24h
     │   ├── weather.rs      # Open-Meteo (ureq + rustls)
-    │   ├── cache.rs        # cache.json local
-    │   └── renderer.rs     # composição RGBA (ícone + temp lado a lado)
+    │   ├── cache.rs        # cache.json local (gravação atômica)
+    │   ├── renderer.rs     # Fluent 3D (`png`) + `Inter Medium` (`ab_glyph`) + rounded cards
+    │   └── updater.rs      # Auto-updater via redirect 302 de /releases/latest
     ├── platform/
     │   ├── mod.rs
-    │   ├── tray.rs         # tray-icon (Win32 / ksni Linux)
+    │   ├── taskbar_widget.rs # Widget WS_CHILD real em Shell_TrayWnd (sem flicker)
     │   ├── theme.rs        # detecção barra clara/escura
-    │   └── autostart.rs    # HKCU\...\Run (Win) / .desktop (Linux)
+    │   ├── autostart.rs    # HKCU\...\Run\ClimaTray
+    │   └── tray.rs         # fallback tray-icon (--tray-only / futuro Linux ksni)
     └── popup/
         ├── mod.rs
-        └── win32.rs        # popup compacto on-demand (criado ao clicar, destruído ao fechar)
+        ├── win32.rs        # popup compacto on-demand
+        └── settings_win32.rs # janela nativa de Configurações (on-demand)
 ```
 
 ### 2.3. Perfil de Release Enxuto (`Cargo.toml` — referência)

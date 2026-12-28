@@ -4,7 +4,13 @@
 - **Categoria:** Software (Desktop System Tray Utility — Windows 10 → Bazzite KDE)
 - **Hardware / SO Alvo:** PC Principal — Windows 10 Pro 22H2 (Build 19045, 64 bits), Ryzen 9 5900XT, 32 GB DDR4-3600 *(portabilidade planejada para Linux / Bazzite KDE Wayland)*
 - **Base Técnica:** [widget-tempo-barra-tarefas-windows10-portabilidade-kde.md](../../pesquisas/widget-tempo-barra-tarefas-windows10-portabilidade-kde.md)
-- **Status:** Pronto para execução
+- **Status:** Concluído no Windows 10/11 (**`v0.1.10`**) — Etapa 5 (Linux / Bazzite KDE) pendente
+
+> **Nota de evolução (implementação real):**
+> - No Windows, em vez de comprimir ícone + temperatura em um único slot quadrado de `Shell_NotifyIconW`, foi adotado um **widget `WS_CHILD` real dentro de `Shell_TrayWnd`** (criado em 2 passos: `WS_POPUP` → `SetParent` → `GWL_STYLE = WS_CHILD | WS_CLIPSIBLINGS`), eliminando flicker, mantendo menus sempre por cima e ocultando automaticamente em tela cheia.
+> - Tipografia e ícones finais: **Microsoft Fluent UI Emoji 3D (MIT)** + **Inter Medium (SIL OFL)** via `png` + `ab_glyph`.
+> - Recursos adicionados além do rascunho inicial: **janela nativa de Configurações** (on-demand), **ajuste `offset_x` + `EnumChildWindows`** para Windows 11, **instalador/desinstalador Inno Setup 6** (sem UAC), **instância única** (`Local\ClimaTraySingleInstance`), **Sobre** com versão/link GitHub e **auto-updater via redirect `302`** de `/releases/latest`.
+> - Próximas ideias ficam registradas em [docs/ROADMAP.md](ROADMAP.md).
 
 ---
 
