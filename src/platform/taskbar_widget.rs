@@ -29,17 +29,18 @@ mod win {
         IsWindow, IsWindowVisible, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassW,
         RegisterWindowMessageW, SetForegroundWindow, SetTimer, SetWindowPos, ShowWindow,
         TrackPopupMenu, TranslateMessage, UpdateLayeredWindow, CS_HREDRAW, CS_VREDRAW,
-        HWND_TOPMOST, IDC_ARROW, MF_GRAYED, MF_SEPARATOR, MF_STRING, MSG, SWP_NOACTIVATE,
-        SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, TPM_BOTTOMALIGN,
-        TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA, WM_APP, WM_DESTROY,
-        WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW, WS_EX_LAYERED,
-        WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+        HWND_TOPMOST, IDC_ARROW, MF_CHECKED, MF_GRAYED, MF_SEPARATOR, MF_STRING, MF_UNCHECKED,
+        MSG, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+        TPM_BOTTOMALIGN, TPM_LEFTALIGN, TPM_NONOTIFY, TPM_RETURNCMD, TPM_RIGHTBUTTON, ULW_ALPHA,
+        WM_APP, WM_DESTROY, WM_LBUTTONUP, WM_MOUSEMOVE, WM_RBUTTONUP, WM_TIMER, WNDCLASSW,
+        WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
     };
 
-    use crate::core::config::Config;
+    use crate::core::config::{default_config_path, Config};
     use crate::core::renderer::{Color, ResolvedTheme, RgbaImage};
     use crate::core::weather::format_tooltip;
     use crate::core::{load_weather, LoadOptions, LoadedWeather};
+    use crate::platform::autostart;
     use crate::platform::theme::resolve_theme;
     use crate::popup::win32 as popup;
 
@@ -48,7 +49,9 @@ mod win {
     const WM_APP_WEATHER_UPDATED: u32 = WM_APP + 1;
     const ID_OPEN_POPUP: usize = 1000;
     const ID_REFRESH: usize = 1001;
-    const ID_QUIT: usize = 1002;
+    const ID_OPEN_CONFIG: usize = 1002;
+    const ID_AUTOSTART: usize = 1003;
+    const ID_QUIT: usize = 1004;
 
     enum WorkerCmd {
         Refresh,
@@ -353,6 +356,24 @@ mod win {
         AppendMenuW(menu, MF_STRING, ID_OPEN_POPUP, to_wide("Abrir previsão").as_ptr());
         AppendMenuW(menu, MF_STRING, ID_REFRESH, to_wide("Atualizar agora").as_ptr());
         AppendMenuW(menu, MF_SEPARATOR, 0, null());
+        AppendMenuW(
+            menu,
+            MF_STRING,
+            ID_OPEN_CONFIG,
+            to_wide("Abrir config.toml").as_ptr(),
+        );
+        let auto_flag = if autostart::is_enabled() {
+            MF_CHECKED
+        } else {
+            MF_UNCHECKED
+        };
+        AppendMenuW(
+            menu,
+            MF_STRING | auto_flag,
+            ID_AUTOSTART,
+            to_wide("Iniciar com o Windows").as_ptr(),
+        );
+        AppendMenuW(menu, MF_SEPARATOR, 0, null());
         AppendMenuW(menu, MF_STRING, ID_QUIT, to_wide("Sair").as_ptr());
 
         let mut pt = POINT { x: 0, y: 0 };
@@ -379,6 +400,13 @@ mod win {
                         let _ = s.worker_tx.send(WorkerCmd::Refresh);
                     }
                 });
+            }
+            ID_OPEN_CONFIG => {
+                let path = default_config_path();
+                let _ = std::process::Command::new("notepad.exe").arg(path).spawn();
+            }
+            ID_AUTOSTART => {
+                let _ = autostart::toggle();
             }
             ID_QUIT => {
                 PostQuitMessage(0);

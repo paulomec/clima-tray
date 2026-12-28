@@ -14,10 +14,10 @@
   <img src="https://img.shields.io/badge/Windows_10-22H2-0078D4?style=for-the-badge&logo=windows&logoColor=white" alt="Windows 10 22H2" />
   <img src="https://img.shields.io/badge/Linux-Bazzite_KDE_(planejado)-1D99F3?style=for-the-badge&logo=linux&logoColor=white" alt="Linux Bazzite KDE planejado" />
   <img src="https://img.shields.io/badge/RAM_Idle-11.65_MB-3FB950?style=for-the-badge" alt="RAM Idle 11.65 MB" />
-  <img src="https://img.shields.io/badge/Bin%C3%A1rio-1.96_MB-1F6FEB?style=for-the-badge" alt="Binário 1.96 MB" />
+  <img src="https://img.shields.io/badge/Bin%C3%A1rio-2.01_MB-1F6FEB?style=for-the-badge" alt="Binário 2.01 MB" />
   <img src="https://img.shields.io/badge/WebView2-Zero-6E7681?style=for-the-badge" alt="Zero WebView2" />
   <img src="https://img.shields.io/badge/Dados-Open--Meteo_(CC_BY_4.0)-A371F7?style=for-the-badge" alt="Open-Meteo CC BY 4.0" />
-  <img src="https://img.shields.io/badge/Status-Etapa_3_Conclu%C3%ADda-2EA043?style=for-the-badge" alt="Etapa 3 Concluída" />
+  <img src="https://img.shields.io/badge/Status-MVP_Windows_Pronto-2EA043?style=for-the-badge" alt="MVP Windows Pronto" />
 </p>
 
 <p align="center">
@@ -121,6 +121,7 @@ clima-tray/
 │   │   └── renderer.rs     # Decodificação Fluent 3D (`png`) + texto `Inter Medium` (`ab_glyph`)
 │   ├── platform/
 │   │   ├── mod.rs
+│   │   ├── autostart.rs    # Toggle Iniciar com o Windows (HKCU\...\Run)
 │   │   ├── taskbar_widget.rs # Widget Win32 GDI layered encostado à esquerda da bandeja
 │   │   ├── theme.rs        # Leitura de SystemUsesLightTheme no Registro do Windows
 │   │   └── tray.rs         # Backend tray-icon (fallback --tray-only / futuro Linux ksni)
@@ -151,11 +152,11 @@ clima-tray/
 ### Pré-requisitos
 Consulte [docs/SETUP.md](docs/SETUP.md) para detalhes de instalação no Windows 10 (`Visual Studio 2022 Build Tools` com C++ e `Rustup` `stable-msvc`).
 
-### Medições Reais (Build Release — Etapa 3)
+### Medições Reais (Build Release — Etapa 4 / MVP v1)
 
 | Métrica | Valor Medido | Meta da SPEC |
 | :--- | :---: | :---: |
-| **Binário (`clima-tray.exe`)** | **`1,96 MB`** | ~3–8 MB |
+| **Binário (`clima-tray.exe`)** | **`2,01 MB`** | ~3–8 MB |
 | **RAM em idle (Working Set)** | **`11,65 MB`** | < 20 MB |
 | **RAM privada (Private Bytes)** | **`2,51 MB`** | — |
 | **Processos filhos (`msedgewebview2`)** | **`0`** | `0` |
@@ -250,15 +251,13 @@ flowchart LR
     E0["✅ Setup\nRust + APIs"] --> E1["✅ Etapa 1\nCore CLI + Cache"]
     E1 --> E2["✅ Etapa 2\nWidget + Ícones + Fonte"]
     E2 --> E3["✅ Etapa 3\nPolling + Popup"]
-    E3 --> E4["⏳ Etapa 4\nAutostart + Release"]
-    E4 --> E5["🐧 Etapa 5\nLinux / Bazzite KDE"]
+    E3 --> E4["✅ Etapa 4\nAutostart + Release"]
+    E4 --> E5["🐧 Etapa 5\nLinux / Bazzite KDE (futura)"]
 
     classDef done fill:#238636,stroke:#3fb950,color:#ffffff,stroke-width:2px;
-    classDef next fill:#d29922,stroke:#e3b341,color:#ffffff,stroke-width:2px;
     classDef todo fill:#21262d,stroke:#6e7681,color:#c9d1d9,stroke-width:1.5px;
 
-    class E0,E1,E2,E3 done;
-    class E4 next;
+    class E0,E1,E2,E3,E4 done;
     class E5 todo;
 ```
 
@@ -266,8 +265,8 @@ flowchart LR
 - [x] **Etapa 1 — Core CLI:** `config.rs`, `location.rs`, `weather.rs`, `cache.rs`, validação online/cache/offline.
 - [x] **Etapa 2 — Widget na Barra de Tarefas + Ícones + Fonte:** widget Win32 GDI encostado à esquerda da bandeja (`HWND_TOPMOST`), ícones **Fluent UI Emoji 3D**, fonte **`Inter Medium` (`ab_glyph`)**, tema claro/escuro e `TaskbarCreated`.
 - [x] **Etapa 3 — Polling & Popup On-Demand:** worker thread de 20 min, popup arredondado criado ao clicar e destruído ao perder foco/`Esc`, próximas 6 h, 5 dias, crédito CC BY 4.0 e **`11,65 MB` RAM / `0` processos filhos**.
-- [ ] **Etapa 4 — Autostart & Release:** toggle `HKCU\...\Run`, abrir `config.toml`, build release e desinstalação limpa.
-- [ ] **Etapa 5 — Linux / Bazzite KDE (futura):** compilação condicional com `tray-icon` feature `ksni` (sem GTK).
+- [x] **Etapa 4 — Autostart & Release:** toggle *Iniciar com o Windows* (`HKCU\...\Run\ClimaTray`), botão *Abrir config.toml*, build release sem janela de console (`2,01 MB`).
+- [ ] **Etapa 5 — Linux / Bazzite KDE (futura):** compilação condicional com `tray-icon` feature `ksni` (sem GTK) quando houver ambiente Linux disponível.
 
 ---
 
