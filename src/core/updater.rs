@@ -1,11 +1,12 @@
 use std::fs::File;
 use std::io;
 use std::path::PathBuf;
+use std::time::Duration;
 
-use serde::Deserialize;
-
-pub const LATEST_RELEASE_API_URL: &str =
-    "https://api.github.com/repos/paulomec/clima-tray/releases/latest";
+pub const LATEST_RELEASE_PAGE_URL: &str =
+    "https://github.com/paulomec/clima-tray/releases/latest";
+const REPO_DOWNLOAD_BASE: &str =
+    "https://github.com/paulomec/clima-tray/releases/download";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReleaseInfo {
@@ -13,18 +14,6 @@ pub struct ReleaseInfo {
     pub version: String,
     pub asset_name: String,
     pub download_url: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct GithubRelease {
-    tag_name: String,
-    assets: Vec<GithubAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GithubAsset {
-    name: String,
-    browser_download_url: String,
 }
 
 /// Verifica se `latest` é uma versão semver estritamente maior que `current`.
@@ -50,29 +39,40 @@ pub fn is_newer_version(current: &str, latest: &str) -> bool {
     parse(latest) > parse(current)
 }
 
-/// Consulta a última release pública no GitHub e retorna `Some(ReleaseInfo)` se houver update.
+/// Consulta a última release pública via redirect de `/releases/latest` (sem o limite de
+/// 60 req/h / erro 403 da API REST do GitHub).
 pub fn check_latest_release(
-    agent: &ureq::Agent,
+    _agent: &ureq::Agent,
     current_version: &str,
 ) -> Result<Option<ReleaseInfo>, String> {
-    let body = agent
-        .get(LATEST_RELEASE_API_URL)
-        .set("Accept", "application/vnd.github+json")
-        .set("User-Agent", &format!("clima-tray/{current_version}"))
-        .call()
-        .map_err(|e| format!("Falha ao consultar GitHub Releases: {e}"))?
-        .into_string()
-        .map_err(|e| format!("Falha ao ler resposta do GitHub: {e}"))?;
+    let no_redirect = ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout_connect(Duration::from_secs(7))
+        .timeout_read(Duration::from_secs(7))
+        .user_agent(&format!("clima-tray/{current_version}"))
+        .build();
 
-    parse_release_response(&body, current_version)
+    let resp = no_redirect
+        .get(LATEST_RELEASE_PAGE_URL)
+        .call()
+        .map_err(|e| format!("Falha ao verificar atualização no GitHub: {e}"))?;
+
+    let location = resp
+        .header("location")
+        .ok_or_else(|| "GitHub não retornou redirecionamento para a última release.".to_string())?;
+
+    parse_release_from_url(location, current_version)
 }
 
-fn parse_release_response(body: &str, current_version: &str) -> Result<Option<ReleaseInfo>, String> {
-    let rel: GithubRelease = serde_json::from_str(body)
-        .map_err(|e| format!("JSON inválido do GitHub Releases: {e}"))?;
+fn parse_release_from_url(location: &str, current_version: &str) -> Result<Option<ReleaseInfo>, String> {
+    let tag = location
+        .trim_end_matches('/')
+        .rsplit('/')
+        .next()
+        .ok_or_else(|| format!("URL de release inesperada: {location}"))?
+        .to_string();
 
-    let latest_version = rel
-        .tag_name
+    let latest_version = tag
         .trim()
         .trim_start_matches('v')
         .trim_start_matches('V')
@@ -82,22 +82,14 @@ fn parse_release_response(body: &str, current_version: &str) -> Result<Option<Re
         return Ok(None);
     }
 
-    let asset = rel
-        .assets
-        .into_iter()
-        .find(|a| a.name.starts_with("clima-tray-setup-") && a.name.ends_with(".exe"))
-        .ok_or_else(|| {
-            format!(
-                "Release {} encontrada, mas sem instalador .exe anexado.",
-                rel.tag_name
-            )
-        })?;
+    let asset_name = format!("clima-tray-setup-v{latest_version}.exe");
+    let download_url = format!("{REPO_DOWNLOAD_BASE}/{tag}/{asset_name}");
 
     Ok(Some(ReleaseInfo {
-        tag: rel.tag_name,
+        tag,
         version: latest_version,
-        asset_name: asset.name,
-        download_url: asset.browser_download_url,
+        asset_name,
+        download_url,
     }))
 }
 
@@ -130,7 +122,6 @@ pub fn download_and_launch_update(
     let exe_path = std::env::current_exe()
         .map_err(|e| format!("Falha ao obter caminho atual do executável: {e}"))?;
 
-    // Executa o instalador silencioso em um shell oculto e relança o app assim que terminar.
     let ps_cmd = format!(
         "Start-Process -FilePath '{}' -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/CLOSEAPPLICATIONS','/FORCECLOSEAPPLICATIONS' -Wait; Start-Process -FilePath '{}'",
         temp_path.display().to_string().replace('\'', "''"),
@@ -168,21 +159,17 @@ mod tests {
     }
 
     #[test]
-    fn parses_github_release_asset() {
-        let json = r#"{
-            "tag_name": "v0.1.4",
-            "assets": [
-                {
-                    "name": "clima-tray-setup-v0.1.4.exe",
-                    "browser_download_url": "https://github.com/paulomec/clima-tray/releases/download/v0.1.4/clima-tray-setup-v0.1.4.exe"
-                }
-            ]
-        }"#;
-        let info = parse_release_response(json, "0.1.3").unwrap().unwrap();
-        assert_eq!(info.version, "0.1.4");
-        assert_eq!(info.asset_name, "clima-tray-setup-v0.1.4.exe");
+    fn parses_release_redirect_url() {
+        let url = "https://github.com/paulomec/clima-tray/releases/tag/v0.1.8";
+        let info = parse_release_from_url(url, "0.1.7").unwrap().unwrap();
+        assert_eq!(info.version, "0.1.8");
+        assert_eq!(info.asset_name, "clima-tray-setup-v0.1.8.exe");
+        assert_eq!(
+            info.download_url,
+            "https://github.com/paulomec/clima-tray/releases/download/v0.1.8/clima-tray-setup-v0.1.8.exe"
+        );
 
-        let none = parse_release_response(json, "0.1.4").unwrap();
+        let none = parse_release_from_url(url, "0.1.8").unwrap();
         assert!(none.is_none());
     }
 }
