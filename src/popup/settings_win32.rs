@@ -14,14 +14,17 @@ mod inner {
     use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
     use windows_sys::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, GetWindowTextLengthW,
-        GetWindowTextW, LoadCursorW, MessageBoxW, PostMessageW, RegisterClassW, SendMessageW,
-        SetForegroundWindow, SetWindowTextW, ShowWindow, BM_GETCHECK, BM_SETCHECK, BS_AUTOCHECKBOX,
-        BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX, BS_PUSHBUTTON, CB_ADDSTRING,
-        CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, ES_AUTOHSCROLL, IDC_ARROW, MB_ICONWARNING,
-        MB_OK, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT, WNDCLASSW, WS_BORDER,
-        WS_CAPTION, WS_CHILD, WS_GROUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+        CreateIconFromResourceEx, CreateWindowExW, DefWindowProcW, DestroyWindow,
+        GetWindowTextLengthW, GetWindowTextW, LoadCursorW, MessageBoxW, PostMessageW,
+        RegisterClassW, SendMessageW, SetForegroundWindow, SetWindowTextW, ShowWindow, BM_GETCHECK,
+        BM_SETCHECK, BS_AUTOCHECKBOX, BS_AUTORADIOBUTTON, BS_DEFPUSHBUTTON, BS_GROUPBOX,
+        BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL, CBS_DROPDOWNLIST, ES_AUTOHSCROLL,
+        ICON_BIG, ICON_SMALL, IDC_ARROW, LR_DEFAULTCOLOR, MB_ICONWARNING, MB_OK, SW_SHOW, WM_CLOSE,
+        WM_COMMAND, WM_DESTROY, WM_SETFONT, WM_SETICON, WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD,
+        WS_GROUP, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
     };
+
+    const APP_ICON_PNG: &[u8] = include_bytes!("../../assets/icons/partly_cloudy_day.png");
 
     use crate::core::config::{default_config_path, Config, LocationMode, ThemeMode, Units};
     use crate::platform::autostart;
@@ -80,6 +83,8 @@ mod inner {
         unsafe {
             let hinstance = GetModuleHandleW(null());
             let class_name = to_wide(SETTINGS_CLASS);
+            let app_icon = create_embedded_icon(32);
+            let app_icon_small = create_embedded_icon(16);
 
             CLASS_REGISTERED.with(|reg| {
                 if !*reg.borrow() {
@@ -89,7 +94,7 @@ mod inner {
                         cbClsExtra: 0,
                         cbWndExtra: 0,
                         hInstance: hinstance,
-                        hIcon: null_mut(),
+                        hIcon: app_icon,
                         hCursor: LoadCursorW(null_mut(), IDC_ARROW),
                         hbrBackground: GetStockObject(WHITE_BRUSH as i32),
                         lpszMenuName: null(),
@@ -128,6 +133,13 @@ mod inner {
             );
             if hwnd.is_null() {
                 return;
+            }
+
+            if !app_icon.is_null() {
+                SendMessageW(hwnd, WM_SETICON, ICON_BIG as usize, app_icon as LPARAM);
+            }
+            if !app_icon_small.is_null() {
+                SendMessageW(hwnd, WM_SETICON, ICON_SMALL as usize, app_icon_small as LPARAM);
             }
 
             let font = create_ui_font();
@@ -484,6 +496,18 @@ mod inner {
             DEFAULT_QUALITY as u32,
             FF_SWISS as u32,
             face.as_ptr(),
+        )
+    }
+
+    unsafe fn create_embedded_icon(size: i32) -> *mut std::ffi::c_void {
+        CreateIconFromResourceEx(
+            APP_ICON_PNG.as_ptr(),
+            APP_ICON_PNG.len() as u32,
+            1,
+            0x0003_0000,
+            size,
+            size,
+            LR_DEFAULTCOLOR,
         )
     }
 
